@@ -23,6 +23,7 @@ Desktop.ini
 # Environment Variables & Secrets
 # ==========================================
 .env
+*.env
 .env.local
 .env.development.local
 .env.test.local
@@ -103,3 +104,14 @@ target/
 \#*\#
 /.emacs.desktop
 /.emacs.desktop.lock
+
+# ==========================================
+# Terraform & Infrastructure
+# ==========================================
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.tfvars
+*.tfvars.json
