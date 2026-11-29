@@ -29,6 +29,12 @@ The current environment uses a native deployment architecture without Docker or 
 | Java runtime | OpenJDK 21 |
 | Database | PostgreSQL 16 |
 | Web server | Nginx |
+| Test domain | test.uniqrwanda.com |
+| DNS provider | Cloudflare (DNS only) |
+| TLS certificate authority | Let's Encrypt |
+| Certificate management | Certbot |
+| Certificate renewal | Automated through systemd timer |
+| Public application protocol | HTTPS |
 | Service management | systemd |
 | Terraform provider | hashicorp/aws 6.74.0 |
 
@@ -55,15 +61,15 @@ infrastructure/
 │   └── .terraform.lock.hcl
 ├── config/
 │   ├── nginx.conf
+│   ├── nginx-https.conf
 │   ├── xul-safe-backend.service
 │   └── ssh/
-	├── initial-admin.pub
-    	└── admins/
-        	└── clapton.pub
+│       ├── initial-admin.pub
+│       └── admins/
+│           └── clapton.pub
 ├── scripts/
-	├── provision.sh
-	└── provision-admins.sh
-├── .gitignore
+│   ├── provision.sh
+│   └── provision-admins.sh
 └── README.md
 ```
 
@@ -77,37 +83,55 @@ Manages the application infrastructure, including the EC2 instance, networking, 
 
 ### config
 
-Contains server configuration files and the initial administrator's SSH public key.
+Contains server configuration files and administrator SSH public keys.
+
+- `nginx.conf`: Initial HTTP configuration used during certificate issuance.
+- `nginx-https.conf`: Final HTTPS configuration, including HTTP-to-HTTPS redirection.
+- `xul-safe-backend.service`: Spring Boot systemd service configuration.
+- `ssh/`: Authorized administrator public keys.
+
+Infrastructure-related Git exclusion rules are maintained in the repository root `.gitignore`.
 
 ### scripts
 
 Contains Bash scripts responsible for provisioning and configuring the application server.
 
+
 ## 4. Infrastructure architecture
 
 ```text
-                    Internet
-                       |
-                  Elastic IP
-                       |
-                Security Group
-                       |
-              EC2 - Ubuntu 24.04
-                       |
-                     Nginx
-                    /     \
-           Angular UI    Spring Boot
-                         127.0.0.1:8080
-                               |
-                          PostgreSQL
-                         127.0.0.1:5432
+               Parents / Drivers / Admin
+                          |
+                 test.uniqrwanda.com
+                          |
+                 DNS resolution to EIP
+                          |
+                     Elastic IP
+                          |
+                   Security Group
+                          |
+                 EC2 - Ubuntu 24.04
+                          |
+                   Nginx :80/:443
+                     /         \
+              Angular UI     Spring Boot
+                             127.0.0.1:8080
+                                   |
+                               PostgreSQL
+                             127.0.0.1:5432
 ```
+
+Cloudflare provides DNS resolution only. Application traffic is sent directly to the EC2 instance without passing through a Cloudflare proxy.
 
 The backend and database ports are not exposed directly to the internet.
 
 Nginx serves the Angular frontend and acts as a reverse proxy for backend API requests and uploaded files.
 
-HTTPS configuration is pending.
+HTTPS is terminated directly on Nginx using a publicly trusted Let's Encrypt certificate.
+
+HTTP requests to the test domain are automatically redirected to HTTPS.
+
+Certificate issuance and renewal are managed by Certbot.
 
 ## 5. Terraform state management
 
@@ -300,18 +324,89 @@ The `scripts/provision.sh` script is responsible for:
 - Creating application directories and permissions.
 - Installing Java 21.
 - Installing PostgreSQL 16.
-- Creating the application database and database role.
-- Installing and configuring Nginx.
+- Creating and configuring the application database and database role.
+- Installing Nginx and Certbot.
+- Obtaining or reusing the TLS certificate.
+- Configuring HTTPS and HTTP-to-HTTPS redirection.
+- Enabling automatic certificate renewal.
 - Installing the backend systemd service.
 - Configuring backend environment variables.
 
+### Provisioning prerequisites
+
+Before executing the provisioning script:
+
+- The AWS infrastructure must already exist.
+- SSH access to the server must be available.
+- The backend environment file must exist with valid database credentials.
+- The test domain must resolve to the server's Elastic IP.
+- Ports 80 and 443 must be publicly accessible.
+- The required configuration files must be transferred to the server.
+
+### Transferring provisioning files
+
+From the infrastructure directory, using the initial administrator account:
+
+```bash
+scp -i ~/.ssh/<your-private-key> \
+scripts/provision.sh \
+ubuntu@13.51.230.14:/home/ubuntu/provision.sh
+
+scp -i ~/.ssh/<your-private-key> \
+config/nginx.conf \
+ubuntu@13.51.230.14:/home/ubuntu/xul-safe-nginx.conf
+
+scp -i ~/.ssh/<your-private-key> \
+config/nginx-https.conf \
+ubuntu@13.51.230.14:/home/ubuntu/xul-safe-nginx-https.conf
+
+scp -i ~/.ssh/<your-private-key> \
+config/xul-safe-backend.service \
+ubuntu@13.51.230.14:/home/ubuntu/xul-safe-backend.service
+```
+
+### Executing provisioning
+
+On the application server:
+
+```bash
+bash -n ~/provision.sh
+
+sudo bash ~/provision.sh
+```
+
 The script must be executed with root privileges.
 
-The current script expects the backend environment file to exist before database configuration and expects the Nginx and systemd configuration files under `/home/ubuntu/`.
+### Repeatability
+
+Repeated provisioning against the existing test environment has been successfully validated.
+
+The validation confirmed that:
+
+- Existing swap configuration was retained.
+- Existing application accounts and directories were retained.
+- Existing database and database role were retained.
+- Database authentication remained functional.
+- The existing TLS certificate was reused.
+- The JWT signing secret remained unchanged.
+- The repository-managed Nginx configuration was successfully installed.
+- HTTPS remained accessible after provisioning.
+- Certificate renewal simulation succeeded.
+
+The script includes Nginx configuration backup and restoration logic in case configuration validation or reload fails.
+
+### Limitations
+
+- DNS configuration is currently managed manually outside Terraform.
+- The domain and certificate registration email are specific to the test environment.
+- Database credentials must be configured before provisioning.
+- Repeated execution may upgrade installed system packages.
+- Database authentication is reapplied during provisioning.
+- Fresh-server automated certificate issuance has not yet been independently validated.
+- Nginx configuration rollback has not yet been tested through an intentional failure.
+- Server persistence following a reboot remains to be validated.
 
 Provisioning should not be rerun on an active environment without reviewing the script and its potential impact.
-
-Full provisioning repeatability validation is pending.
 
 ## 12. Database configuration
 
@@ -384,6 +479,76 @@ Logs:
 ```bash
 sudo tail -f /var/log/nginx/xul-safe-access.log
 sudo tail -f /var/log/nginx/xul-safe-error.log
+```
+
+### HTTPS and certificate management
+
+| Property | Value |
+|---|---|
+| Domain | test.uniqrwanda.com |
+| Certificate authority | Let's Encrypt |
+| Certificate manager | Certbot |
+| Certificate type | ECDSA |
+| Renewal mechanism | certbot.timer |
+
+The DNS record is configured in Cloudflare:
+
+| Type | Name | Target | Proxy status |
+|---|---|---|---|
+| A | test | 13.51.230.14 | DNS only |
+
+The certificate and private key are stored under:
+
+```text
+/etc/letsencrypt/live/test.uniqrwanda.com/
+├── fullchain.pem
+└── privkey.pem
+```
+
+Certificate private keys must not be copied into the application repository.
+
+Inspect the installed certificate:
+
+```bash
+sudo certbot certificates
+```
+
+Check automatic renewal:
+
+```bash
+systemctl status certbot.timer
+systemctl list-timers certbot.timer
+```
+
+Simulate certificate renewal:
+
+```bash
+sudo certbot renew --dry-run
+```
+
+Check for certificates requiring renewal:
+
+```bash
+sudo certbot renew
+```
+
+Validate public HTTP and HTTPS accessibility:
+
+```bash
+curl -I http://test.uniqrwanda.com
+curl -I https://test.uniqrwanda.com
+```
+
+HTTP requests should return a 301 redirect to HTTPS.
+
+Before application deployment, an HTTPS response of 404 is expected because the frontend release does not yet exist.
+
+Certificate renewal simulation has been successfully validated using the repository-managed HTTPS configuration.
+
+Certbot logs are available at:
+
+```text
+/var/log/letsencrypt/letsencrypt.log
 ```
 
 ### PostgreSQL
@@ -464,6 +629,19 @@ Do not destroy the infrastructure solely to reduce temporary compute costs.
 
 The instance uses standard CPU credits to prevent additional surplus CPU credit charges.
 
+Automatic certificate renewal cannot execute while the EC2 instance is stopped.
+
+The certificate renewal timer is persistent and resumes its scheduling when the instance starts again.
+
+Following an extended shutdown, administrators should verify certificate validity and check whether renewal is required:
+
+```bash
+sudo certbot certificates
+sudo certbot renew
+```
+
+The server must be running and publicly accessible for HTTP-based certificate renewal to succeed.
+
 ## 17. Change management
 
 - Infrastructure changes must be submitted through pull requests.
@@ -474,5 +652,43 @@ The instance uses standard CPU credits to prevent additional surplus CPU credit 
 - Secrets, private keys, Terraform state and saved execution plans must not be committed.
 
 ## 18. Current implementation status
+
+| Component | Status |
+|---|---|
+| AWS account and authentication | Completed |
+| Terraform remote state | Completed |
+| VPC and networking | Completed |
+| Security groups | Completed |
+| EC2 and Elastic IP | Completed |
+| Individual administrator SSH access | Completed |
+| Automated administrator provisioning | Completed |
+| Ubuntu package configuration | Completed |
+| Persistent swap configuration | Completed |
+| Application service account | Completed |
+| Application directory structure | Completed |
+| Java 21 runtime | Completed |
+| PostgreSQL 16 installation | Completed |
+| Database and application role | Completed |
+| Nginx installation | Completed |
+| DNS configuration | Completed |
+| HTTPS configuration | Completed |
+| Automated certificate management | Completed |
+| Certificate renewal simulation | Passed |
+| Backend systemd configuration | Completed |
+| Backend environment configuration | Completed |
+| Existing-server provisioning repeatability | Passed |
+| Server reboot and persistence validation | Pending |
+| Build environment preparation | Pending |
+| Deployment automation | Pending |
+| Rollback automation | Pending |
+| Backend deployment | Pending |
+| Admin frontend deployment | Pending |
+| Initial application administrator setup | Pending |
+| SMTP configuration | Pending |
+| End-to-end application validation | Pending |
+
+The infrastructure is operational and publicly accessible through HTTPS.
+
+Application deployment and end-to-end validation have not yet been completed.
 
 

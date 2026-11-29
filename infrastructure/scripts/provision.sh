@@ -196,10 +196,13 @@ unset DB_PWD
 
 echo "[INFO] PostgreSQL configuration completed."
 
-# Install Nginx
-echo "[INFO] Installing Nginx..."
+# Install Nginx and Certbot
+echo "[INFO] Installing Nginx and Certbot..."
 
-DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    nginx \
+    certbot \
+    python3-certbot-nginx
 
 echo "[INFO] Enabling Nginx service..."
 systemctl enable --now nginx
@@ -210,41 +213,142 @@ nginx -t
 
 echo "[INFO] Nginx installation completed."
 
-# Configure Nginx
-echo "[INFO] Configuring Nginx..."
+echo "[INFO] Enabling certificate renewal timer..."
 
-NGINX_SOURCE="/home/ubuntu/xul-safe-nginx.conf"
+systemctl enable --now certbot.timer
+
+echo "[INFO] Verifying Certbot installation..."
+
+certbot --version
+
+
+# Configure Nginx and HTTPS
+echo "[INFO] Configuring Nginx and HTTPS..."
+
+DOMAIN="test.uniqrwanda.com"
+CERTBOT_EMAIL="uniqrwanda@gmail.com"
+
+NGINX_HTTP_SOURCE="/home/ubuntu/xul-safe-nginx.conf"
+NGINX_HTTPS_SOURCE="/home/ubuntu/xul-safe-nginx-https.conf"
+
 NGINX_AVAILABLE="/etc/nginx/sites-available/xul-safe.conf"
 NGINX_ENABLED="/etc/nginx/sites-enabled/xul-safe.conf"
+NGINX_DEFAULT="/etc/nginx/sites-enabled/default"
 
-if [[ ! -f "$NGINX_SOURCE" ]]; then
-    echo "[ERROR] Nginx configuration file is missing."
+CERT_DIR="/etc/letsencrypt/live/$DOMAIN"
+
+# Validate configuration sources
+for CONFIG_FILE in "$NGINX_HTTP_SOURCE" "$NGINX_HTTPS_SOURCE"; do
+    if [[ ! -f "$CONFIG_FILE" ]]; then
+        echo "[ERROR] Missing configuration: $CONFIG_FILE"
+        exit 1
+    fi
+done
+
+# Safely install and validate an Nginx configuration
+apply_nginx_config() {
+    local source="$1"
+    local backup_dir
+
+    backup_dir=$(mktemp -d)
+
+    if [[ -e "$NGINX_AVAILABLE" ]]; then
+        cp -a "$NGINX_AVAILABLE" "$backup_dir/available"
+    fi
+
+    if [[ -e "$NGINX_ENABLED" || -L "$NGINX_ENABLED" ]]; then
+        cp -a "$NGINX_ENABLED" "$backup_dir/enabled"
+    fi
+
+    if [[ -e "$NGINX_DEFAULT" || -L "$NGINX_DEFAULT" ]]; then
+        cp -a "$NGINX_DEFAULT" "$backup_dir/default"
+    fi
+
+    if install -o root -g root -m 644 \
+        "$source" "$NGINX_AVAILABLE" &&
+        ln -sfn "$NGINX_AVAILABLE" "$NGINX_ENABLED" &&
+        rm -f "$NGINX_DEFAULT" &&
+        nginx -t &&
+        systemctl reload nginx; then
+
+        rm -rf "$backup_dir"
+        return 0
+    fi
+
+    echo "[ERROR] Nginx configuration failed. Restoring previous configuration..."
+
+    rm -f "$NGINX_AVAILABLE" "$NGINX_ENABLED" "$NGINX_DEFAULT"
+
+    if [[ -e "$backup_dir/available" ]]; then
+        cp -a "$backup_dir/available" "$NGINX_AVAILABLE"
+    fi
+
+    if [[ -e "$backup_dir/enabled" || -L "$backup_dir/enabled" ]]; then
+        cp -a "$backup_dir/enabled" "$NGINX_ENABLED"
+    fi
+
+    if [[ -e "$backup_dir/default" || -L "$backup_dir/default" ]]; then
+        cp -a "$backup_dir/default" "$NGINX_DEFAULT"
+    fi
+
+    nginx -t && systemctl reload nginx
+
+    rm -rf "$backup_dir"
+
+    return 1
+}
+
+# Obtain certificate only when necessary
+if [[ -s "$CERT_DIR/fullchain.pem" && -s "$CERT_DIR/privkey.pem" ]]; then
+
+    echo "[INFO] Existing TLS certificate found."
+
+elif [[ -e "$CERT_DIR" || -L "$CERT_DIR" ]]; then
+
+    echo "[ERROR] Incomplete certificate directory detected."
+    echo "[ERROR] Inspect the existing certificate before continuing."
     exit 1
+
+else
+
+    echo "[INFO] No existing TLS certificate found."
+    echo "[INFO] Installing initial HTTP configuration..."
+
+    apply_nginx_config "$NGINX_HTTP_SOURCE"
+
+    echo "[INFO] Requesting Let's Encrypt certificate..."
+
+    certbot --nginx \
+        --non-interactive \
+        --agree-tos \
+        --no-eff-email \
+        --email "$CERTBOT_EMAIL" \
+        --cert-name "$DOMAIN" \
+        -d "$DOMAIN" \
+        --redirect \
+        --keep-until-expiring
 fi
 
-echo "[INFO] Installing Xul Safe Nginx configuration..."
+# Install final HTTPS configuration
+echo "[INFO] Installing HTTPS configuration..."
 
-install -o root -g root -m 644 \
-    "$NGINX_SOURCE" \
-    "$NGINX_AVAILABLE"
+apply_nginx_config "$NGINX_HTTPS_SOURCE"
 
-echo "[INFO] Enabling Xul Safe website..."
+echo "[INFO] Checking certificate renewal..."
 
-ln -sfn "$NGINX_AVAILABLE" "$NGINX_ENABLED"
+certbot renew --cert-name "$DOMAIN"
 
-echo "[INFO] Disabling default Nginx website..."
+echo "[INFO] Verifying TLS certificate..."
 
-rm -f /etc/nginx/sites-enabled/default
+openssl x509 \
+    -in "$CERT_DIR/fullchain.pem" \
+    -noout \
+    -subject \
+    -issuer \
+    -dates
 
-echo "[INFO] Validating Nginx configuration..."
+echo "[INFO] Nginx and HTTPS configuration completed."
 
-nginx -t
-
-echo "[INFO] Reloading Nginx..."
-
-systemctl reload nginx
-
-echo "[INFO] Nginx configuration completed."
 
 # Configure Spring Boot systemd service
 echo "[INFO] Configuring Spring Boot service..."
