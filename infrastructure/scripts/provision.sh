@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+echo "========================================"
+echo "Xul Safe - Server Provisioning"
+echo "========================================"
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Error: This script must be run as root."
+    exit 1
+fi
+
+echo "[INFO] Starting server provisioning..."
+
+echo "[INFO] Updating package index..."
+apt-get update
+
+echo "[INFO] Upgrading installed packages..."
+DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
+
+echo "[INFO] System update completed."
+
+# Configure swap
+echo "[INFO] Configuring swap..."
+
+SWAP_FILE="/swapfile"
+SWAP_SIZE="2G"
+
+if [[ ! -f "$SWAP_FILE" ]]; then
+    echo "[INFO] Creating swap file..."
+
+    fallocate -l "$SWAP_SIZE" "$SWAP_FILE"
+    chmod 600 "$SWAP_FILE"
+    mkswap "$SWAP_FILE"
+else
+    echo "[INFO] Swap file already exists."
+fi
+
+if ! swapon --show=NAME --noheadings | grep -Fxq "$SWAP_FILE"; then
+    echo "[INFO] Activating swap..."
+    swapon "$SWAP_FILE"
+else
+    echo "[INFO] Swap is already active."
+fi
+
+if ! grep -Eq '^/swapfile[[:space:]]' /etc/fstab; then
+    echo "[INFO] Configuring persistent swap..."
+    echo "$SWAP_FILE none swap sw 0 0" >> /etc/fstab
+fi
+
+echo "[INFO] Swap configuration completed."
+
+# Create application service user
+echo "[INFO] Configuring application service user..."
+
+APP_USER="xulsafe"
+APP_GROUP="xulsafe"
+
+if ! id "$APP_USER" >/dev/null 2>&1; then
+    echo "[INFO] Creating application service user..."
+
+    useradd \
+        --system \
+        --user-group \
+        --no-create-home \
+        --shell /usr/sbin/nologin \
+        "$APP_USER"
+else
+    echo "[INFO] Application service user already exists."
+fi
+
+echo "[INFO] Application service user configuration completed."
+
+# Create application directory structure
+echo "[INFO] Configuring application directories..."
+
+APP_DIR="/opt/xul-safe"
+
+mkdir -p "$APP_DIR"/{releases,config,data,scripts}
+mkdir -p "$APP_DIR/data"/{uploads,incident-storage}
+
+# Configure ownership
+chown root:root "$APP_DIR"
+chown root:root "$APP_DIR/releases"
+chown root:root "$APP_DIR/scripts"
+chown root:"$APP_GROUP" "$APP_DIR/config"
+chown -R "$APP_USER:$APP_GROUP" "$APP_DIR/data"
+
+# Configure permissions
+chmod 755 "$APP_DIR"
+chmod 755 "$APP_DIR/releases"
+chmod 755 "$APP_DIR/scripts"
+chmod 750 "$APP_DIR/config"
+chmod 750 "$APP_DIR/data"
+chmod 750 "$APP_DIR/data/uploads"
+chmod 750 "$APP_DIR/data/incident-storage"
+
+echo "[INFO] Application directory configuration completed."
+
+# Install Java 21
+echo "[INFO] Installing Java 21 runtime..."
+
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    openjdk-21-jre-headless
+
+echo "[INFO] Verifying Java installation..."
+java -version
+
+echo "[INFO] Java installation completed."
+
+# Install PostgreSQL 16
+echo "[INFO] Installing PostgreSQL 16..."
+
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    postgresql-16 \
+    postgresql-client-16
+
+echo "[INFO] Enabling PostgreSQL service..."
+systemctl enable --now postgresql
+
+echo "[INFO] Verifying PostgreSQL installation..."
+psql --version
+pg_lsclusters
+
+echo "[INFO] PostgreSQL installation completed."
+
+# Configure PostgreSQL database
+echo "[INFO] Configuring PostgreSQL database..."
+
+DB_NAME="xulsafe"
+DB_USER="xulsafe_app"
+ENV_FILE="$APP_DIR/config/backend.env"
+
+if [[ ! -f "$ENV_FILE" ]]; then
+    echo "[ERROR] Backend environment file is missing."
+    exit 1
+fi
+
+DB_PWD=$(sed -n 's/^DB_PWD=//p' "$ENV_FILE")
+
+if [[ -z "$DB_PWD" ]]; then
+    echo "[ERROR] Database password is missing."
+    exit 1
+fi
+
+# Create database role if it does not exist
+if [[ $(sudo -u postgres psql -X -At \
+    -d postgres \
+    -c "SELECT 1 FROM pg_roles WHERE rolname='$DB_USER';") != "1" ]]; then
+
+    echo "[INFO] Creating database role..."
+
+    sudo -u postgres createuser \
+        --no-superuser \
+        --no-createdb \
+        --no-createrole \
+        "$DB_USER"
+else
+    echo "[INFO] Database role already exists."
+fi
+
+# Configure database role password
+echo "[INFO] Configuring database authentication..."
+
+printf '%s\n%s\n' "$DB_PWD" "$DB_PWD" | \
+    sudo -u postgres psql -X -v ON_ERROR_STOP=1 \
+        -d postgres -c "\\password $DB_USER"
+
+# Create application database if it does not exist
+if [[ $(sudo -u postgres psql -X -At \
+    -d postgres \
+    -c "SELECT 1 FROM pg_database WHERE datname='$DB_NAME';") != "1" ]]; then
+
+    echo "[INFO] Creating application database..."
+
+    sudo -u postgres createdb \
+        --owner="$DB_USER" \
+        "$DB_NAME"
+else
+    echo "[INFO] Application database already exists."
+fi
+
+# Validate application database connectivity
+echo "[INFO] Verifying application database connectivity..."
+
+PGPASSWORD="$DB_PWD" psql -X \
+    -v ON_ERROR_STOP=1 \
+    -P pager=off \
+    -h 127.0.0.1 \
+    -U "$DB_USER" \
+    -d "$DB_NAME" \
+    -c "SELECT current_database(), current_user;"
+
+unset DB_PWD
+
+echo "[INFO] PostgreSQL configuration completed."
+
+# Install Nginx
+echo "[INFO] Installing Nginx..."
+
+DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
+
+echo "[INFO] Enabling Nginx service..."
+systemctl enable --now nginx
+
+echo "[INFO] Verifying Nginx installation..."
+nginx -v
+nginx -t
+
+echo "[INFO] Nginx installation completed."
+
+# Configure Nginx
+echo "[INFO] Configuring Nginx..."
+
+NGINX_SOURCE="/home/ubuntu/xul-safe-nginx.conf"
+NGINX_AVAILABLE="/etc/nginx/sites-available/xul-safe.conf"
+NGINX_ENABLED="/etc/nginx/sites-enabled/xul-safe.conf"
+
+if [[ ! -f "$NGINX_SOURCE" ]]; then
+    echo "[ERROR] Nginx configuration file is missing."
+    exit 1
+fi
+
+echo "[INFO] Installing Xul Safe Nginx configuration..."
+
+install -o root -g root -m 644 \
+    "$NGINX_SOURCE" \
+    "$NGINX_AVAILABLE"
+
+echo "[INFO] Enabling Xul Safe website..."
+
+ln -sfn "$NGINX_AVAILABLE" "$NGINX_ENABLED"
+
+echo "[INFO] Disabling default Nginx website..."
+
+rm -f /etc/nginx/sites-enabled/default
+
+echo "[INFO] Validating Nginx configuration..."
+
+nginx -t
+
+echo "[INFO] Reloading Nginx..."
+
+systemctl reload nginx
+
+echo "[INFO] Nginx configuration completed."
+
+# Configure Spring Boot systemd service
+echo "[INFO] Configuring Spring Boot service..."
+
+SERVICE_SOURCE="/home/ubuntu/xul-safe-backend.service"
+SERVICE_DEST="/etc/systemd/system/xul-safe-backend.service"
+
+if [[ ! -f "$SERVICE_SOURCE" ]]; then
+    echo "[ERROR] Backend service file is missing."
+    exit 1
+fi
+
+echo "[INFO] Installing backend service configuration..."
+
+install -o root -g root -m 644 \
+    "$SERVICE_SOURCE" \
+    "$SERVICE_DEST"
+
+echo "[INFO] Reloading systemd configuration..."
+
+systemctl daemon-reload
+
+echo "[INFO] Spring Boot service configuration completed."
+
+# Configure backend environment variables
+echo "[INFO] Configuring backend environment variables..."
+
+ENV_FILE="$APP_DIR/config/backend.env"
+DOTENV_FILE="$APP_DIR/data/.env"
+
+if [[ ! -f "$ENV_FILE" ]]; then
+    echo "[ERROR] Backend environment file is missing."
+    exit 1
+fi
+
+# Generate persistent JWT signing secret
+if ! grep -q '^JWT_SECRET=' "$ENV_FILE"; then
+    echo "[INFO] Generating JWT signing secret..."
+
+    JWT_SECRET=$(openssl rand -hex 64)
+
+    printf 'JWT_SECRET=%s\n' "$JWT_SECRET" >> "$ENV_FILE"
+
+    unset JWT_SECRET
+else
+    echo "[INFO] JWT signing secret already exists."
+fi
+
+# Configure JWT issuer
+if ! grep -q '^JWT_ISSUER=' "$ENV_FILE"; then
+    echo "[INFO] Configuring JWT issuer..."
+
+    printf 'JWT_ISSUER=xul-safe-test\n' >> "$ENV_FILE"
+else
+    echo "[INFO] JWT issuer already exists."
+fi
+
+# Protect backend environment file
+chown root:root "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+
+# Create dotenv compatibility file
+if [[ ! -e "$DOTENV_FILE" ]]; then
+    echo "[INFO] Creating dotenv compatibility file..."
+
+    install -o root -g "$APP_GROUP" -m 640 \
+        /dev/null "$DOTENV_FILE"
+else
+    echo "[INFO] Dotenv compatibility file already exists."
+fi
+
+echo "[INFO] Backend environment configuration completed."
