@@ -57,9 +57,12 @@ infrastructure/
 │   ├── nginx.conf
 │   ├── xul-safe-backend.service
 │   └── ssh/
-│       └── initial-admin.pub
+	├── initial-admin.pub
+    	└── admins/
+        	└── clapton.pub
 ├── scripts/
-│   └── provision.sh
+	├── provision.sh
+	└── provision-admins.sh
 ├── .gitignore
 └── README.md
 ```
@@ -218,6 +221,51 @@ Each engineer should have an individually authorized SSH key and Linux account.
 Additional team accounts are provisioned by an existing server administrator.
 
 SSH password authentication is disabled.
+
+### Administrator provisioning
+
+Individual administrator accounts are managed using:
+
+`scripts/provision-admins.sh`
+
+Administrator public keys are stored under:
+
+`config/ssh/admins/`
+
+Each public key filename corresponds to the administrator's Linux username.
+
+Currently configured administrators:
+
+| Username | Access level | Authentication |
+|---|---|---|
+| ubuntu | Initial administrator | SSH public key |
+| clapton | Infrastructure administrator | SSH public key |
+
+The initial `ubuntu` account is managed separately through the EC2 key pair configuration.
+
+To provision an additional administrator:
+
+1. Request the administrator's SSH public key.
+2. Add the public key to `config/ssh/admins/<username>.pub`.
+3. Submit the change for review and approval.
+4. Transfer the provisioning script and administrator public keys to the server, preserving their relative directory structure.
+5. Execute the script with root privileges.
+
+```bash
+sudo bash ~/admin-provisioning/scripts/provision-admins.sh
+```
+
+The script creates missing administrator accounts, configures SSH authentication, grants passwordless sudo privileges and validates the resulting sudoers configuration.
+
+Repeated execution against an existing administrator account has been successfully tested.
+
+### Limitations
+
+- All managed administrators receive unrestricted sudo privileges.
+- The script replaces the managed account's authorized_keys file with the public key configuration stored in Git.
+- Removing a public key from the repository does not automatically revoke an existing administrator's access.
+- Administrator provisioning must be executed separately from the main server provisioning script.
+- Fresh account creation through the automated script has not yet been tested.
 
 ## 10. Server directory structure
 
