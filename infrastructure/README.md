@@ -395,6 +395,28 @@ The validation confirmed that:
 
 The script includes Nginx configuration backup and restoration logic in case configuration validation or reload fails.
 
+### Server persistence validation
+
+The server has been successfully rebooted and validated without
+rerunning the provisioning script or manually starting services.
+
+Post-reboot validation confirmed:
+
+- Automatic SSH availability.
+- Persistent swap configuration.
+- Automatic PostgreSQL startup.
+- Successful application database authentication.
+- Automatic Nginx startup.
+- Public HTTP and HTTPS accessibility.
+- HTTP-to-HTTPS redirection.
+- Automatic certificate renewal timer recovery.
+- Unchanged backend environment and service configuration.
+- Unchanged Nginx configuration and TLS certificate.
+- Java runtime availability.
+- No failed systemd units.
+
+A full EC2 stop/start cycle remains to be validated.
+
 ### Limitations
 
 - DNS configuration is currently managed manually outside Terraform.
@@ -404,7 +426,6 @@ The script includes Nginx configuration backup and restoration logic in case con
 - Database authentication is reapplied during provisioning.
 - Fresh-server automated certificate issuance has not yet been independently validated.
 - Nginx configuration rollback has not yet been tested through an intentional failure.
-- Server persistence following a reboot remains to be validated.
 
 Provisioning should not be rerun on an active environment without reviewing the script and its potential impact.
 
@@ -677,7 +698,7 @@ The server must be running and publicly accessible for HTTP-based certificate re
 | Backend systemd configuration | Completed |
 | Backend environment configuration | Completed |
 | Existing-server provisioning repeatability | Passed |
-| Server reboot and persistence validation | Pending |
+| Server reboot and persistence validation | Passed |
 | Build environment preparation | Pending |
 | Deployment automation | Pending |
 | Rollback automation | Pending |
