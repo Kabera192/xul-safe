@@ -102,7 +102,8 @@ echo "[INFO] Application directory configuration completed."
 echo "[INFO] Installing Java 21 runtime..."
 
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
-    openjdk-21-jre-headless
+    openjdk-21-jre-headless \
+    unzip
 
 echo "[INFO] Verifying Java installation..."
 java -version
