@@ -22,6 +22,8 @@ HTTP_TIMEOUT=3
 REQUIRED_SUCCESSES=3
 HEALTH_URL="http://127.0.0.1:8080/api/v1/auth/check-email"
 HEALTH_EMAIL="deployment-check@example.invalid"
+FRONTEND_DOMAIN="test.uniqrwanda.com"
+FRONTEND_URL="https://$FRONTEND_DOMAIN/"
 
 # --------------------------------------------------
 # Logging functions
@@ -56,14 +58,16 @@ umask 027
 # Argument validation
 # --------------------------------------------------
 
-if [[ "$#" -ne 3 ]]; then
-    echo "Usage: $0 <commit-sha> <package> <checksum-file>"
+if [[ "$#" -ne 5 ]]; then
+    echo "Usage: $0 <commit-sha> <backend-package> <backend-checksum> <frontend-package> <frontend-checksum>"
     exit 1
 fi
 
 COMMIT_SHA="$1"
 PACKAGE_FILE="$2"
 CHECKSUM_FILE="$3"
+FRONTEND_PACKAGE_FILE="$4"
+FRONTEND_CHECKSUM_FILE="$5"
 
 if [[ ! "$COMMIT_SHA" =~ ^[a-f0-9]{40}$ ]]; then
     fail "Invalid Git commit SHA."
@@ -75,6 +79,14 @@ fi
 
 if [[ ! -f "$CHECKSUM_FILE" ]]; then
     fail "Checksum file not found: $CHECKSUM_FILE"
+fi
+
+if [[ ! -f "$FRONTEND_PACKAGE_FILE" ]]; then
+    fail "Frontend package not found: $FRONTEND_PACKAGE_FILE"
+fi
+
+if [[ ! -f "$FRONTEND_CHECKSUM_FILE" ]]; then
+    fail "Frontend checksum file not found: $FRONTEND_CHECKSUM_FILE"
 fi
 
 RELEASE_DIR="$RELEASES_DIR/$COMMIT_SHA"
@@ -98,7 +110,7 @@ log "Target release: $COMMIT_SHA"
 
 for cmd in flock tar sha256sum readlink mktemp mv \
     ln install curl timeout unzip systemctl awk \
-    sort diff grep tee stat; do
+    sort diff grep tee stat find uniq cmp; do
 
     command -v "$cmd" >/dev/null 2>&1 \
         || fail "Required utility missing: $cmd"
@@ -265,6 +277,173 @@ fi
 
 log "Backend JAR integrity verified."
 
+# --------------------------------------------------
+# Frontend package checksum validation
+# --------------------------------------------------
+
+EXPECTED_FRONTEND_PACKAGE_NAME="frontend-$COMMIT_SHA.tar.gz"
+
+if [[ "$(basename "$FRONTEND_PACKAGE_FILE")" != "$EXPECTED_FRONTEND_PACKAGE_NAME" ]]; then
+    fail "Frontend package filename does not match the requested commit."
+fi
+
+install -m 0600 "$FRONTEND_PACKAGE_FILE" \
+    "$STAGING_DIR/$EXPECTED_FRONTEND_PACKAGE_NAME"
+
+install -m 0600 "$FRONTEND_CHECKSUM_FILE" \
+    "$STAGING_DIR/frontend-package.sha256"
+
+EXPECTED_FRONTEND_PACKAGE_HASH="$(
+    awk -v name="$EXPECTED_FRONTEND_PACKAGE_NAME" \
+        'NF == 2 && $2 == name {print $1}' \
+        "$STAGING_DIR/frontend-package.sha256"
+)"
+
+if [[ ! "$EXPECTED_FRONTEND_PACKAGE_HASH" =~ ^[a-fA-F0-9]{64}$ ]]; then
+    fail "Invalid frontend package checksum."
+fi
+
+ACTUAL_FRONTEND_PACKAGE_HASH="$(
+    sha256sum "$STAGING_DIR/$EXPECTED_FRONTEND_PACKAGE_NAME" \
+        | awk '{print $1}'
+)"
+
+if [[ "${EXPECTED_FRONTEND_PACKAGE_HASH,,}" != "$ACTUAL_FRONTEND_PACKAGE_HASH" ]]; then
+    fail "Frontend package checksum mismatch."
+fi
+
+log "Frontend package checksum verified."
+
+# --------------------------------------------------
+# Frontend archive content validation
+# --------------------------------------------------
+
+FRONTEND_PACKAGE_COPY="$STAGING_DIR/$EXPECTED_FRONTEND_PACKAGE_NAME"
+
+tar -tzf "$FRONTEND_PACKAGE_COPY" \
+    > "$STAGING_DIR/frontend-archive-files.txt"
+
+if ! awk '
+    $0 == "frontend/" { next }
+    $0 == "frontend.sha256" { next }
+    $0 == "frontend-build-info.txt" { next }
+    $0 == "source-commit.txt" { next }
+    $0 ~ /^frontend\/[a-zA-Z0-9_.-]+$/ &&
+        $0 != "frontend/.." &&
+        $0 != "frontend/." { next }
+    { invalid = 1 }
+    END { exit invalid }
+' "$STAGING_DIR/frontend-archive-files.txt"; then
+    fail "Unexpected frontend archive contents."
+fi
+
+tar -tvzf "$FRONTEND_PACKAGE_COPY" \
+    > "$STAGING_DIR/frontend-archive-details.txt"
+
+if ! awk '
+    substr($1, 1, 1) == "-" { next }
+    substr($1, 1, 1) == "d" && $NF == "frontend/" { next }
+    { invalid = 1 }
+    END { exit invalid }
+' "$STAGING_DIR/frontend-archive-details.txt"; then
+    fail "Frontend archive contains unsupported file types."
+fi
+
+if [[ -n "$(sort "$STAGING_DIR/frontend-archive-files.txt" | uniq -d)" ]]; then
+    fail "Frontend archive contains duplicate entries."
+fi
+
+log "Frontend archive contents validated."
+
+# --------------------------------------------------
+# Frontend extraction and source revision validation
+# --------------------------------------------------
+
+FRONTEND_EXTRACT_DIR="$STAGING_DIR/frontend-release"
+
+mkdir -p "$FRONTEND_EXTRACT_DIR"
+
+tar -xzf "$FRONTEND_PACKAGE_COPY" \
+    --no-same-owner \
+    --no-same-permissions \
+    -C "$FRONTEND_EXTRACT_DIR"
+
+for required_file in \
+    source-commit.txt \
+    frontend.sha256 \
+    frontend-build-info.txt \
+    frontend/index.html; do
+
+    [[ -f "$FRONTEND_EXTRACT_DIR/$required_file" ]] \
+        || fail "Required frontend file missing: $required_file"
+done
+
+FRONTEND_ARTIFACT_COMMIT="$(
+    cat "$FRONTEND_EXTRACT_DIR/source-commit.txt"
+)"
+
+if [[ "$FRONTEND_ARTIFACT_COMMIT" != "$COMMIT_SHA" ]]; then
+    fail "Frontend source commit does not match requested release."
+fi
+
+log "Frontend source revision verified."
+
+# --------------------------------------------------
+# Frontend artifact checksum validation
+# --------------------------------------------------
+
+if ! awk '
+    NF != 2 ||
+    length($1) != 64 ||
+    $1 !~ /^[a-fA-F0-9]+$/ ||
+    $2 !~ /^frontend\/[a-zA-Z0-9_.-]+$/ ||
+    $2 == "frontend/.." ||
+    $2 == "frontend/." { invalid = 1 }
+    END { exit (invalid || NR == 0) }
+' "$FRONTEND_EXTRACT_DIR/frontend.sha256"; then
+    fail "Invalid frontend checksum manifest."
+fi
+
+awk '{print $2}' \
+    "$FRONTEND_EXTRACT_DIR/frontend.sha256" \
+    | sort > "$STAGING_DIR/frontend-expected-files.txt"
+
+(
+    cd "$FRONTEND_EXTRACT_DIR"
+    find frontend -type f | sort
+) > "$STAGING_DIR/frontend-actual-files.txt"
+
+if ! diff -u \
+    "$STAGING_DIR/frontend-expected-files.txt" \
+    "$STAGING_DIR/frontend-actual-files.txt"; then
+
+    fail "Frontend files do not match checksum manifest."
+fi
+
+if ! (
+    cd "$FRONTEND_EXTRACT_DIR"
+    sha256sum -c frontend.sha256
+); then
+    fail "Frontend artifact checksum validation failed."
+fi
+
+log "Frontend artifact checksums verified."
+
+# --------------------------------------------------
+# Combine backend and frontend artifacts
+# --------------------------------------------------
+
+mv -- "$FRONTEND_EXTRACT_DIR/frontend" \
+    "$EXTRACT_DIR/frontend"
+
+mv -- "$FRONTEND_EXTRACT_DIR/frontend.sha256" \
+    "$EXTRACT_DIR/frontend.sha256"
+
+mv -- "$FRONTEND_EXTRACT_DIR/frontend-build-info.txt" \
+    "$EXTRACT_DIR/frontend-build-info.txt"
+
+log "Backend and frontend artifacts combined."
+
 log "All package validation checks passed."
 
 # --------------------------------------------------
@@ -279,7 +458,15 @@ chmod 0644 \
     "$EXTRACT_DIR/LoginBus.jar" \
     "$EXTRACT_DIR/backend.sha256" \
     "$EXTRACT_DIR/backend-build-info.txt" \
-    "$EXTRACT_DIR/source-commit.txt"
+    "$EXTRACT_DIR/source-commit.txt" \
+    "$EXTRACT_DIR/frontend.sha256" \
+    "$EXTRACT_DIR/frontend-build-info.txt"
+
+find "$EXTRACT_DIR/frontend" -type d \
+    -exec chmod 0755 {} +
+
+find "$EXTRACT_DIR/frontend" -type f \
+    -exec chmod 0644 {} +
 
 mv -T -- "$EXTRACT_DIR" "$RELEASE_DIR"
 
@@ -295,6 +482,22 @@ fi
 
 if sudo -u xulsafe test -w "$RELEASE_DIR"; then
     fail "Application user must not be able to modify the release directory."
+fi
+
+if ! sudo -u www-data test -x "$RELEASE_DIR/frontend"; then
+    fail "Nginx user cannot access the frontend directory."
+fi
+
+if ! sudo -u www-data test -r "$RELEASE_DIR/frontend/index.html"; then
+    fail "Nginx user cannot read the frontend index."
+fi
+
+if sudo -u www-data test -w "$RELEASE_DIR/frontend"; then
+    fail "Nginx user must not be able to modify the frontend directory."
+fi
+
+if sudo -u www-data test -w "$RELEASE_DIR/frontend/index.html"; then
+    fail "Nginx user must not be able to modify frontend files."
 fi
 
 log "Release ownership and permissions validated."
@@ -390,6 +593,39 @@ check_health() {
 
     grep -Eq '"message"[[:space:]]*:[[:space:]]*"Email is available"' \
         "$response_file" || return 1
+
+    return 0
+}
+
+# --------------------------------------------------
+# Frontend health check
+# --------------------------------------------------
+
+check_frontend() {
+
+    local response_file="$STAGING_DIR/frontend-response.html"
+    local http_status
+
+    systemctl is-active --quiet nginx \
+        || return 1
+
+    http_status="$(
+        curl --silent \
+            --connect-timeout "$HTTP_TIMEOUT" \
+            --max-time "$HTTP_TIMEOUT" \
+            --resolve "$FRONTEND_DOMAIN:443:127.0.0.1" \
+            --output "$response_file" \
+            --write-out '%{http_code}' \
+            "$FRONTEND_URL"
+    )" || return 1
+
+    [[ "$http_status" == "200" ]] \
+        || return 1
+
+    cmp -s \
+        "$response_file" \
+        "$RELEASE_DIR/frontend/index.html" \
+        || return 1
 
     return 0
 }
@@ -582,6 +818,16 @@ deployment_failed() {
 
 log "Beginning release activation."
 
+log "Stopping existing backend service."
+
+if ! systemctl stop "$SERVICE_NAME"; then
+
+    deployment_failed "Unable to stop existing backend service."
+
+fi
+
+log "Backend service stopped."
+
 if ! switch_release "$RELEASE_DIR"; then
 
     deployment_failed "Unable to activate target release."
@@ -592,15 +838,15 @@ log "Current release link updated."
 
 systemctl reset-failed "$SERVICE_NAME" || true
 
-log "Restarting backend service."
+log "Starting backend service."
 
-if ! systemctl restart "$SERVICE_NAME"; then
+if ! systemctl start "$SERVICE_NAME"; then
 
-    deployment_failed "Backend service restart failed."
+    deployment_failed "Backend service startup failed."
 
 fi
 
-log "Backend service restart requested successfully."
+log "Backend service startup requested successfully."
 
 if ! wait_for_readiness; then
 
@@ -637,6 +883,16 @@ if ! check_health; then
     deployment_failed "Final application health check failed."
 
 fi
+
+log "Validating frontend availability through Nginx."
+
+if ! check_frontend; then
+
+    deployment_failed "Frontend HTTP validation failed."
+
+fi
+
+log "Frontend HTTP validation passed."
 
 # --------------------------------------------------
 # Deployment completion
