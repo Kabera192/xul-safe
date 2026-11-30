@@ -29,6 +29,12 @@ The current environment uses a native deployment architecture without Docker or 
 | Java runtime | OpenJDK 21 |
 | Database | PostgreSQL 16 |
 | Web server | Nginx |
+| Test domain | test.uniqrwanda.com |
+| DNS provider | Cloudflare (DNS only) |
+| TLS certificate authority | Let's Encrypt |
+| Certificate management | Certbot |
+| Certificate renewal | Automated through systemd timer |
+| Public application protocol | HTTPS |
 | Service management | systemd |
 | Terraform provider | hashicorp/aws 6.74.0 |
 
@@ -55,15 +61,16 @@ infrastructure/
 │   └── .terraform.lock.hcl
 ├── config/
 │   ├── nginx.conf
+│   ├── nginx-https.conf
 │   ├── xul-safe-backend.service
 │   └── ssh/
-	├── initial-admin.pub
-    	└── admins/
-        	└── clapton.pub
+│       ├── initial-admin.pub
+│       └── admins/
+│           └── clapton.pub
 ├── scripts/
-	├── provision.sh
-	└── provision-admins.sh
-├── .gitignore
+│   ├── provision.sh
+│   ├── provision-admins.sh
+│   └── deploy.sh
 └── README.md
 ```
 
@@ -77,37 +84,58 @@ Manages the application infrastructure, including the EC2 instance, networking, 
 
 ### config
 
-Contains server configuration files and the initial administrator's SSH public key.
+Contains server configuration files and administrator SSH public keys.
+
+- `nginx.conf`: Initial HTTP configuration used during certificate issuance.
+- `nginx-https.conf`: Final HTTPS configuration, including HTTP-to-HTTPS redirection.
+- `xul-safe-backend.service`: Spring Boot systemd service configuration.
+- `ssh/`: Authorized administrator public keys.
+
+Infrastructure-related Git exclusion rules are maintained in the repository root `.gitignore`.
 
 ### scripts
 
-Contains Bash scripts responsible for provisioning and configuring the application server.
+Contains Bash scripts responsible for provisioning, configuring and deploying applications on the server.
+
+- `provision.sh`: Installs and configures server packages, application services, database access and HTTPS.
+- `provision-admins.sh`: Provisions individual administrator accounts and SSH access.
+- `deploy.sh`: Validates application packages, creates versioned releases, activates deployments and performs automatic recovery when deployment validation fails.
 
 ## 4. Infrastructure architecture
 
 ```text
-                    Internet
-                       |
-                  Elastic IP
-                       |
-                Security Group
-                       |
-              EC2 - Ubuntu 24.04
-                       |
-                     Nginx
-                    /     \
-           Angular UI    Spring Boot
-                         127.0.0.1:8080
-                               |
-                          PostgreSQL
-                         127.0.0.1:5432
+               Parents / Drivers / Admin
+                          |
+                 test.uniqrwanda.com
+                          |
+                 DNS resolution to EIP
+                          |
+                     Elastic IP
+                          |
+                   Security Group
+                          |
+                 EC2 - Ubuntu 24.04
+                          |
+                   Nginx :80/:443
+                     /         \
+              Angular UI     Spring Boot
+                             127.0.0.1:8080
+                                   |
+                               PostgreSQL
+                             127.0.0.1:5432
 ```
+
+Cloudflare provides DNS resolution only. Application traffic is sent directly to the EC2 instance without passing through a Cloudflare proxy.
 
 The backend and database ports are not exposed directly to the internet.
 
 Nginx serves the Angular frontend and acts as a reverse proxy for backend API requests and uploaded files.
 
-HTTPS configuration is pending.
+HTTPS is terminated directly on Nginx using a publicly trusted Let's Encrypt certificate.
+
+HTTP requests to the test domain are automatically redirected to HTTPS.
+
+Certificate issuance and renewal are managed by Certbot.
 
 ## 5. Terraform state management
 
@@ -272,7 +300,17 @@ Repeated execution against an existing administrator account has been successful
 ```text
 /opt/xul-safe/
 ├── releases/
-├── current/                 # Release symlink, pending deployment
+│   └── <commit-sha>/
+│       ├── LoginBus.jar
+│       ├── backend.sha256
+│       ├── backend-build-info.txt
+│       ├── source-commit.txt
+│       ├── frontend.sha256
+│       ├── frontend-build-info.txt
+│       └── frontend/
+│           ├── index.html
+│           └── ... static application files
+├── current -> releases/<commit-sha>
 ├── config/
 │   └── backend.env
 ├── data/
@@ -280,15 +318,24 @@ Repeated execution against an existing administrator account has been successful
 │   ├── uploads/
 │   └── incident-storage/
 └── scripts/
+    └── deploy.sh
 ```
 
-Application releases are intended to be stored in separate versioned directories.
+Application releases are stored in separate versioned directories identified by their full Git commit SHA.
 
-The `current` symbolic link will identify the active release once the application has been deployed.
+Combined releases contain both the Spring Boot backend and the compiled Angular frontend built from the same source revision.
 
-Persistent application data is stored separately from application releases.
+The `current` symbolic link identifies the active application release. Deployment and automatic recovery operate by switching this link between versioned release directories.
+
+The initial backend-only release does not contain frontend artifacts.
+
+Release files are owned by root and cannot be modified by application service accounts.
+
+Persistent application data is stored separately from application releases and is not replaced during deployment.
 
 The backend runs under the dedicated `xulsafe` system account.
+
+Nginx serves frontend static files using the `www-data` account.
 
 ## 11. Server provisioning
 
@@ -300,18 +347,110 @@ The `scripts/provision.sh` script is responsible for:
 - Creating application directories and permissions.
 - Installing Java 21.
 - Installing PostgreSQL 16.
-- Creating the application database and database role.
-- Installing and configuring Nginx.
+- Creating and configuring the application database and database role.
+- Installing Nginx and Certbot.
+- Obtaining or reusing the TLS certificate.
+- Configuring HTTPS and HTTP-to-HTTPS redirection.
+- Enabling automatic certificate renewal.
 - Installing the backend systemd service.
 - Configuring backend environment variables.
 
+### Provisioning prerequisites
+
+Before executing the provisioning script:
+
+- The AWS infrastructure must already exist.
+- SSH access to the server must be available.
+- The backend environment file must exist with valid database credentials.
+- The test domain must resolve to the server's Elastic IP.
+- Ports 80 and 443 must be publicly accessible.
+- The required configuration files must be transferred to the server.
+
+### Transferring provisioning files
+
+From the infrastructure directory, using the initial administrator account:
+
+```bash
+scp -i ~/.ssh/<your-private-key> \
+scripts/provision.sh \
+ubuntu@13.51.230.14:/home/ubuntu/provision.sh
+
+scp -i ~/.ssh/<your-private-key> \
+config/nginx.conf \
+ubuntu@13.51.230.14:/home/ubuntu/xul-safe-nginx.conf
+
+scp -i ~/.ssh/<your-private-key> \
+config/nginx-https.conf \
+ubuntu@13.51.230.14:/home/ubuntu/xul-safe-nginx-https.conf
+
+scp -i ~/.ssh/<your-private-key> \
+config/xul-safe-backend.service \
+ubuntu@13.51.230.14:/home/ubuntu/xul-safe-backend.service
+```
+
+### Executing provisioning
+
+On the application server:
+
+```bash
+bash -n ~/provision.sh
+
+sudo bash ~/provision.sh
+```
+
 The script must be executed with root privileges.
 
-The current script expects the backend environment file to exist before database configuration and expects the Nginx and systemd configuration files under `/home/ubuntu/`.
+### Repeatability
+
+Repeated provisioning against the existing test environment has been successfully validated.
+
+The validation confirmed that:
+
+- Existing swap configuration was retained.
+- Existing application accounts and directories were retained.
+- Existing database and database role were retained.
+- Database authentication remained functional.
+- The existing TLS certificate was reused.
+- The JWT signing secret remained unchanged.
+- The repository-managed Nginx configuration was successfully installed.
+- HTTPS remained accessible after provisioning.
+- Certificate renewal simulation succeeded.
+
+The script includes Nginx configuration backup and restoration logic in case configuration validation or reload fails.
+
+### Server persistence validation
+
+The server has been successfully rebooted and validated without
+rerunning the provisioning script or manually starting services.
+
+Post-reboot validation confirmed:
+
+- Automatic SSH availability.
+- Persistent swap configuration.
+- Automatic PostgreSQL startup.
+- Successful application database authentication.
+- Automatic Nginx startup.
+- Public HTTP and HTTPS accessibility.
+- HTTP-to-HTTPS redirection.
+- Automatic certificate renewal timer recovery.
+- Unchanged backend environment and service configuration.
+- Unchanged Nginx configuration and TLS certificate.
+- Java runtime availability.
+- No failed systemd units.
+
+A full EC2 stop/start cycle remains to be validated.
+
+### Limitations
+
+- DNS configuration is currently managed manually outside Terraform.
+- The domain and certificate registration email are specific to the test environment.
+- Database credentials must be configured before provisioning.
+- Repeated execution may upgrade installed system packages.
+- Database authentication is reapplied during provisioning.
+- Fresh-server automated certificate issuance has not yet been independently validated.
+- Nginx configuration rollback has not yet been tested through an intentional failure.
 
 Provisioning should not be rerun on an active environment without reviewing the script and its potential impact.
-
-Full provisioning repeatability validation is pending.
 
 ## 12. Database configuration
 
@@ -386,6 +525,78 @@ sudo tail -f /var/log/nginx/xul-safe-access.log
 sudo tail -f /var/log/nginx/xul-safe-error.log
 ```
 
+### HTTPS and certificate management
+
+| Property | Value |
+|---|---|
+| Domain | test.uniqrwanda.com |
+| Certificate authority | Let's Encrypt |
+| Certificate manager | Certbot |
+| Certificate type | ECDSA |
+| Renewal mechanism | certbot.timer |
+
+The DNS record is configured in Cloudflare:
+
+| Type | Name | Target | Proxy status |
+|---|---|---|---|
+| A | test | 13.51.230.14 | DNS only |
+
+The certificate and private key are stored under:
+
+```text
+/etc/letsencrypt/live/test.uniqrwanda.com/
+├── fullchain.pem
+└── privkey.pem
+```
+
+Certificate private keys must not be copied into the application repository.
+
+Inspect the installed certificate:
+
+```bash
+sudo certbot certificates
+```
+
+Check automatic renewal:
+
+```bash
+systemctl status certbot.timer
+systemctl list-timers certbot.timer
+```
+
+Simulate certificate renewal:
+
+```bash
+sudo certbot renew --dry-run
+```
+
+Check for certificates requiring renewal:
+
+```bash
+sudo certbot renew
+```
+
+Validate public HTTP and HTTPS accessibility:
+
+```bash
+curl -I http://test.uniqrwanda.com
+curl -I https://test.uniqrwanda.com
+```
+
+HTTP requests should return a 301 redirect to HTTPS.
+
+An HTTPS response of 404 at the root URL is expected when the active release does not contain frontend artifacts.
+
+Once a combined application release is deployed, the root URL should return HTTP 200 and serve the Angular application.
+
+Certificate renewal simulation has been successfully validated using the repository-managed HTTPS configuration.
+
+Certbot logs are available at:
+
+```text
+/var/log/letsencrypt/letsencrypt.log
+```
+
 ### PostgreSQL
 
 ```bash
@@ -422,7 +633,33 @@ Logs:
 sudo journalctl -u xul-safe-backend -f
 ```
 
-The backend service is currently installed but has not been enabled or started. Application deployment must be completed first.
+The backend service has been successfully deployed, started and enabled at system startup.
+
+The backend listens on port 8080 through the local loopback interface. External API requests are handled through the Nginx HTTPS reverse proxy.
+
+Validate backend availability locally:
+
+```bash
+curl -fsS \
+    'http://127.0.0.1:8080/api/v1/auth/check-email?email=deployment-check@example.invalid'
+```
+
+Validate backend availability through the public HTTPS endpoint:
+
+```bash
+curl -fsS \
+    'https://test.uniqrwanda.com/api/v1/auth/check-email?email=deployment-check@example.invalid'
+```
+
+Expected response:
+
+```json
+{"message":"Email is available","data":false}
+```
+
+This endpoint provides a read-only application and database connectivity check.
+
+Application deployments should be performed using the deployment script rather than manually replacing application artifacts.
 
 ## 15. Resource monitoring
 
@@ -464,15 +701,439 @@ Do not destroy the infrastructure solely to reduce temporary compute costs.
 
 The instance uses standard CPU credits to prevent additional surplus CPU credit charges.
 
+Automatic certificate renewal cannot execute while the EC2 instance is stopped.
+
+The certificate renewal timer is persistent and resumes its scheduling when the instance starts again.
+
+Following an extended shutdown, administrators should verify certificate validity and check whether renewal is required:
+
+```bash
+sudo certbot certificates
+sudo certbot renew
+```
+
+The server must be running and publicly accessible for HTTP-based certificate renewal to succeed.
+
 ## 17. Change management
 
 - Infrastructure changes must be submitted through pull requests.
 - Changes must be reviewed and approved before being applied.
 - Application deployments must use approved versions from the main branch.
+- Backend and frontend artifacts must originate from the same approved Git commit.
+- Application packages must pass checksum and source revision validation before deployment.
+- Existing release artifacts must not be modified in place.
+- Deployment failures must be investigated before retrying or removing failed releases.
 - Terraform plans must be reviewed before execution.
 - Manual infrastructure changes should be avoided.
 - Secrets, private keys, Terraform state and saved execution plans must not be committed.
 
 ## 18. Current implementation status
+
+| Component | Status |
+|---|---|
+| AWS account and authentication | Completed |
+| Terraform remote state | Completed |
+| VPC and networking | Completed |
+| Security groups | Completed |
+| EC2 and Elastic IP | Completed |
+| Individual administrator SSH access | Completed |
+| Automated administrator provisioning | Completed |
+| Ubuntu package configuration | Completed |
+| Persistent swap configuration | Completed |
+| Application service account | Completed |
+| Application directory structure | Completed |
+| Java 21 runtime | Completed |
+| PostgreSQL 16 installation | Completed |
+| Database and application role | Completed |
+| Nginx installation | Completed |
+| DNS configuration | Completed |
+| HTTPS configuration | Completed |
+| Automated certificate management | Completed |
+| Certificate renewal simulation | Passed |
+| Backend systemd configuration | Completed |
+| Backend environment configuration | Completed |
+| Existing-server provisioning repeatability | Passed |
+| Server reboot and persistence validation | Passed |
+| Build environment preparation | Completed |
+| Backend build and automated tests | Passed |
+| Angular production build | Passed |
+| Application package preparation | Completed |
+| Backend-only deployment automation | Passed |
+| Combined deployment automation | Implemented |
+| Negative deployment validation | Passed |
+| Automatic deployment recovery | Implemented, pending runtime validation |
+| Standalone manual rollback automation | Pending |
+| Initial backend deployment | Completed |
+| Combined backend and frontend deployment | Pending |
+| Initial application administrator setup | Pending |
+| SMTP configuration | Pending |
+| End-to-end application validation | Pending |
+
+The infrastructure is operational and publicly accessible through HTTPS.
+
+The initial backend-only release has been successfully deployed and validated against PostgreSQL and the public HTTPS endpoint.
+
+Backend and frontend packages have been built from the same approved source revision and transferred to the application server.
+
+Combined deployment automation has passed syntax validation and negative deployment tests. Successful combined release activation and end-to-end application validation remain pending.
+
+
+## 19. Application deployment and recovery
+
+Application deployment uses versioned releases and a symbolic link to identify the active release.
+
+The deployment mechanism supports the Spring Boot backend and Angular frontend without requiring Docker, Kubernetes or application build tools on the application server.
+
+### Deployment prerequisites
+
+- Application source revision approved and merged into the main branch.
+- Application packages built in a separate build environment.
+- Backend automated tests completed successfully.
+- Angular production build completed successfully.
+- Backend and frontend packages generated from the same Git commit.
+- Application server provisioned successfully.
+- PostgreSQL, Nginx and HTTPS operational.
+- Backend environment variables configured.
+- Administrator SSH and sudo access available.
+- Deployment script reviewed and approved.
+
+### Application package structure
+
+Each application release requires two compressed archives and their corresponding SHA-256 checksum files.
+
+```text
+backend-<commit-sha>.tar.gz
+backend-package.sha256
+frontend-<commit-sha>.tar.gz
+frontend-package.sha256
+```
+
+The backend archive contains:
+
+```text
+LoginBus.jar
+backend.sha256
+backend-build-info.txt
+source-commit.txt
+```
+
+The frontend archive contains:
+
+```text
+frontend/
+├── index.html
+└── ... static application files
+frontend.sha256
+frontend-build-info.txt
+source-commit.txt
+```
+
+The backend checksum manifest contains the checksum of the executable JAR.
+
+The frontend checksum manifest contains the checksum of every frontend static file.
+
+Both source revision files must contain the same full Git commit SHA used in the package filenames.
+
+The frontend must be built using the production configuration, with `/api/v1` as its API base path.
+
+### Transferring application packages
+
+From the workstation containing the validated application packages:
+
+```bash
+COMMIT_SHA="<approved-commit-sha>"
+
+ssh -i ~/.ssh/xul-safe-test ubuntu@13.51.230.14 \
+    "mkdir -p ~/incoming/$COMMIT_SHA"
+
+scp -i ~/.ssh/xul-safe-test \
+    "backend-$COMMIT_SHA.tar.gz" \
+    backend-package.sha256 \
+    "frontend-$COMMIT_SHA.tar.gz" \
+    frontend-package.sha256 \
+    "ubuntu@13.51.230.14:~/incoming/$COMMIT_SHA/"
+```
+
+The SSH username and key path shown above correspond to the initial administrator. Other administrators should use their individual SSH accounts and private keys.
+
+On the application server:
+
+```bash
+COMMIT_SHA="<approved-commit-sha>"
+
+cd "$HOME/incoming/$COMMIT_SHA"
+
+sha256sum -c backend-package.sha256
+sha256sum -c frontend-package.sha256
+```
+
+Both checksum validations must pass before deployment.
+
+### Installing the deployment script
+
+Transfer the approved deployment script from the infrastructure repository to the application server.
+
+From the repository root on the administrator workstation:
+
+```bash
+scp -i ~/.ssh/xul-safe-test \
+    infrastructure/scripts/deploy.sh \
+    ubuntu@13.51.230.14:~/incoming/deploy.sh
+```
+
+On the application server:
+
+```bash
+bash -n "$HOME/incoming/deploy.sh"
+
+sudo install -o root -g root -m 0755 \
+    "$HOME/incoming/deploy.sh" \
+    /opt/xul-safe/scripts/deploy.sh
+
+sudo bash -n /opt/xul-safe/scripts/deploy.sh
+```
+
+The installed script should correspond to the approved infrastructure repository version.
+
+### Executing deployment
+
+On the application server:
+
+```bash
+COMMIT_SHA="<approved-commit-sha>"
+
+cd "$HOME/incoming/$COMMIT_SHA"
+
+sudo /opt/xul-safe/scripts/deploy.sh \
+    "$COMMIT_SHA" \
+    "backend-$COMMIT_SHA.tar.gz" \
+    backend-package.sha256 \
+    "frontend-$COMMIT_SHA.tar.gz" \
+    frontend-package.sha256
+```
+
+The deployment script requires five arguments:
+
+1. Full Git commit SHA.
+2. Backend package path.
+3. Backend package checksum file.
+4. Frontend package path.
+5. Frontend package checksum file.
+
+A successful deployment returns exit code 0.
+
+An unsuccessful deployment returns a non-zero exit code, including when automatic recovery successfully restores the previous release.
+
+### Deployment validation and activation
+
+The deployment script performs the following operations:
+
+1. Validates privileges and required arguments.
+2. Acquires an exclusive deployment lock.
+3. Validates server prerequisites.
+4. Creates a temporary staging directory.
+5. Validates the backend package checksum and archive contents.
+6. Extracts and validates the backend source revision and JAR.
+7. Validates the frontend package checksum and archive contents.
+8. Extracts and validates the frontend source revision.
+9. Validates the frontend checksum manifest and individual static files.
+10. Combines the validated backend and frontend artifacts.
+11. Creates a permanent versioned release.
+12. Validates application and Nginx file permissions.
+13. Identifies the previous active release.
+14. Stops the existing backend service.
+15. Atomically switches the current release symbolic link.
+16. Starts the backend service.
+17. Waits for successful application readiness checks.
+18. Enables the backend service at system startup.
+19. Performs final backend and frontend validation.
+
+Application package validation is completed before the existing backend service is stopped.
+
+Temporary staging directories are automatically removed when the script exits.
+
+Existing permanent release directories are not overwritten.
+
+### Application health checks
+
+Backend readiness is validated using the following local endpoint:
+
+```text
+http://127.0.0.1:8080/api/v1/auth/check-email
+```
+
+The health check uses the synthetic email address:
+
+```text
+deployment-check@example.invalid
+```
+
+A successful backend health check requires:
+
+- Active backend systemd service.
+- HTTP response status 200.
+- Response indicating that the synthetic email address is available.
+
+The deployment script uses the following readiness parameters:
+
+| Parameter | Value |
+|---|---|
+| Startup timeout | 120 seconds |
+| Health check interval | 5 seconds |
+| HTTP request timeout | 3 seconds |
+| Required consecutive successful checks | 3 |
+
+Frontend availability is validated through the local Nginx HTTPS endpoint.
+
+The frontend health check requires:
+
+- Active Nginx service.
+- Successful TLS certificate validation.
+- HTTP response status 200.
+- Response body matching the deployed frontend index file.
+
+Local HTTPS validation uses the configured domain name with a loopback address override, avoiding dependency on external DNS resolution.
+
+### Post-deployment verification
+
+Confirm the active release:
+
+```bash
+readlink -f /opt/xul-safe/current
+```
+
+Confirm application services:
+
+```bash
+systemctl is-active xul-safe-backend nginx postgresql
+
+systemctl is-enabled xul-safe-backend
+```
+
+Validate the public frontend:
+
+```bash
+curl -I https://test.uniqrwanda.com/
+```
+
+Validate the public backend API:
+
+```bash
+curl -fsS \
+    'https://test.uniqrwanda.com/api/v1/auth/check-email?email=deployment-check@example.invalid'
+```
+
+Inspect the deployed artifacts:
+
+```bash
+sudo ls -lah /opt/xul-safe/current/
+sudo ls -lah /opt/xul-safe/current/frontend/
+```
+
+Review application logs:
+
+```bash
+sudo journalctl -u xul-safe-backend -n 100 --no-pager
+```
+
+Review deployment logs:
+
+```bash
+sudo tail -n 100 /var/log/xul-safe-deploy.log
+```
+
+Review resource utilization:
+
+```bash
+free -h
+df -h /
+systemctl show xul-safe-backend -p MemoryCurrent
+```
+
+Application functionality must also be validated through the administrator interface and mobile applications.
+
+### Automatic deployment recovery
+
+If deployment fails after release activation begins, the deployment script attempts to restore the previous application release.
+
+The recovery mechanism:
+
+1. Collects backend service diagnostics.
+2. Stops the unsuccessful backend deployment.
+3. Restores the previous release symbolic link.
+4. Starts the previous backend release.
+5. Validates backend readiness.
+6. Retains the unsuccessful release for investigation.
+
+If no previous release exists, the script stops and disables the backend service and removes the current release symbolic link.
+
+Automatic recovery does not delete persistent application data or restore the PostgreSQL database.
+
+The initial backend-only release can be restored if the first combined deployment fails. However, restoring that release will not restore frontend availability.
+
+If automatic recovery fails, manual administrator intervention is required.
+
+### Deployment validation results
+
+Initial backend deployment was successfully completed on 30 November 2026.
+
+The initial backend release was built from:
+
+```text
+f27fcc25ec0ff7a415586541f707ffadfa474d3c
+```
+
+The backend successfully initialized its PostgreSQL schema, started through systemd and passed local and public HTTPS health checks.
+
+The subsequent combined application packages were built from:
+
+```text
+0c3c13d65774153b035ff4be7b749878fecc5e3a
+```
+
+Backend build validation:
+
+- Maven build completed successfully.
+- 25 automated tests passed.
+- No test failures, errors or skipped tests.
+- Executable JAR integrity validated.
+
+Frontend build validation:
+
+- Angular production build completed successfully.
+- Production API base path validated.
+- No localhost API references detected in compiled JavaScript.
+- All 50 frontend static file checksums validated.
+
+Combined deployment script negative testing:
+
+| Test | Result |
+|---|---|
+| Incorrect argument count | Passed |
+| Missing frontend package | Passed |
+| Missing frontend checksum file | Passed |
+| Incorrect frontend package checksum | Passed |
+
+All four negative tests returned exit code 1.
+
+The existing backend remained operational throughout negative testing.
+
+The active release and backend process ID remained unchanged. Temporary staging directories were removed successfully, and the original application package checksums remained valid.
+
+Successful combined release activation and automatic recovery after activation remain pending runtime validation.
+
+### Limitations
+
+- Deployment requires a temporary backend service interruption.
+- Application builds and package transfers are currently performed manually.
+- The frontend archive validator currently supports a flat static-file directory structure.
+- Existing release directories cannot be overwritten by the deployment script.
+- Failed permanent releases are retained for investigation.
+- Automatic recovery validates backend readiness but does not independently validate the restored frontend.
+- Database schema changes are not automatically rolled back.
+- Standalone manual rollback automation has not yet been implemented.
+- Backend readiness checks do not validate every application endpoint.
+- Frontend HTTP validation does not replace functional browser testing.
+- Combined release activation and automatic recovery after activation have not yet been tested.
 
 
