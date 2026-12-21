@@ -427,6 +427,24 @@ html.dark-theme {
     border-bottom-color: #334155 !important;
   }
 
+  // A page's title tab, above its table, is plain text with an underline.
+  // The .tab rule below is for pill-shaped tabs (e.g. the Absences status
+  // filter); this more specific rule keeps the pill background off titles.
+  .tabs .tab {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    color: #CBD5E1 !important;
+
+    &:hover { background-color: transparent !important; }
+
+    &.active {
+      background-color: transparent !important;
+      border-color: transparent !important;
+      color: #93C5FD !important;
+    }
+    &.active::after { background-color: #60A5FA !important; }
+  }
+
   .tab {
     background-color: #273449 !important;
     border-color: #334155 !important;
