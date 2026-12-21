@@ -70,11 +70,7 @@
           <th>No</th>
           <th class="sortable" (click)="sort('name')">Student name{{ sortArrow('name') }}</th>
           <th class="sortable" (click)="sort('bus')">Bus{{ sortArrow('bus') }}</th>
-          <th>Monday</th>
-          <th>Tuesday</th>
-          <th>Wednesday</th>
-          <th>Thursday</th>
-          <th>Friday</th>
+          <th *ngFor="let day of days">{{ day.label }}</th>
           <th>Action</th>
         </tr>
       </thead>
@@ -83,35 +79,21 @@
           <td class="num">{{ row.no }}</td>
           <td>{{ row.name }}</td>
           <td>{{ row.bus }}</td>
-          <td>
-            <div class="marks">
-              <span class="mark" *ngFor="let mark of row.mon" [class.present]="isPresent(mark)" [class.absent]="isAbsent(mark)" [class.pending]="isPending(mark)"></span>
-              <span *ngIf="row.mon.length === 0" class="no-data">-</span>
+          <td *ngFor="let day of days">
+            <div class="marks" *ngIf="row[day.key].length > 0; else noData">
+              <span class="trip-mark" *ngFor="let trip of trips; let i = index" [title]="trip.label + ': ' + markLabel(row[day.key][i])">
+                <span class="trip-label" aria-hidden="true">{{ trip.short }}</span>
+                <span
+                  class="mark"
+                  role="img"
+                  [attr.aria-label]="trip.label + ': ' + markLabel(row[day.key][i])"
+                  [class.present]="isPresent(row[day.key][i])"
+                  [class.absent]="isAbsent(row[day.key][i])"
+                  [class.pending]="isPending(row[day.key][i])"
+                ></span>
+              </span>
             </div>
-          </td>
-          <td>
-            <div class="marks">
-              <span class="mark" *ngFor="let mark of row.tue" [class.present]="isPresent(mark)" [class.absent]="isAbsent(mark)" [class.pending]="isPending(mark)"></span>
-              <span *ngIf="row.tue.length === 0" class="no-data">-</span>
-            </div>
-          </td>
-          <td>
-            <div class="marks">
-              <span class="mark" *ngFor="let mark of row.wed" [class.present]="isPresent(mark)" [class.absent]="isAbsent(mark)" [class.pending]="isPending(mark)"></span>
-              <span *ngIf="row.wed.length === 0" class="no-data">-</span>
-            </div>
-          </td>
-          <td>
-            <div class="marks">
-              <span class="mark" *ngFor="let mark of row.thu" [class.present]="isPresent(mark)" [class.absent]="isAbsent(mark)" [class.pending]="isPending(mark)"></span>
-              <span *ngIf="row.thu.length === 0" class="no-data">-</span>
-            </div>
-          </td>
-          <td>
-            <div class="marks">
-              <span class="mark" *ngFor="let mark of row.fri" [class.present]="isPresent(mark)" [class.absent]="isAbsent(mark)" [class.pending]="isPending(mark)"></span>
-              <span *ngIf="row.fri.length === 0" class="no-data">-</span>
-            </div>
+            <ng-template #noData><span class="no-data">-</span></ng-template>
           </td>
           <td>
             <div class="actions">
@@ -138,6 +120,12 @@
     </table>
 
     <div class="table-footer" *ngIf="!isLoading && !errorMessage && filteredRows.length > 0">
+      <div class="legend">
+        <span>AM = morning trip, PM = afternoon trip</span>
+        <span><span class="legend-dot present"></span> Present</span>
+        <span><span class="legend-dot absent"></span> Absent</span>
+        <span><span class="legend-dot pending"></span> Upcoming</span>
+      </div>
       <span>Showing {{ filteredRows.length }} of {{ rows.length }} students</span>
     </div>
   </div>
@@ -163,48 +151,22 @@
     <div class="panel-section">
       <h4>Weekly attendance — {{ periodLabel }}</h4>
       <div class="attendance-grid">
-        <div class="day-row" *ngFor="let day of [
-          { label: 'Monday', key: 'mon' },
-          { label: 'Tuesday', key: 'tue' },
-          { label: 'Wednesday', key: 'wed' },
-          { label: 'Thursday', key: 'thu' },
-          { label: 'Friday', key: 'fri' }
-        ]">
+        <div class="day-row" *ngFor="let day of days">
           <span class="day-label">{{ day.label }}</span>
-          <div class="day-marks">
-            <ng-container [ngSwitch]="day.key">
-              <ng-container *ngSwitchCase="'mon'">
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.mon[0])" [class.absent]="isAbsent(selectedRow!.mon[0])" [class.pending]="isPending(selectedRow!.mon[0])" title="Morning"></span>
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.mon[1])" [class.absent]="isAbsent(selectedRow!.mon[1])" [class.pending]="isPending(selectedRow!.mon[1])" title="Afternoon"></span>
-              </ng-container>
-              <ng-container *ngSwitchCase="'tue'">
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.tue[0])" [class.absent]="isAbsent(selectedRow!.tue[0])" [class.pending]="isPending(selectedRow!.tue[0])" title="Morning"></span>
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.tue[1])" [class.absent]="isAbsent(selectedRow!.tue[1])" [class.pending]="isPending(selectedRow!.tue[1])" title="Afternoon"></span>
-              </ng-container>
-              <ng-container *ngSwitchCase="'wed'">
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.wed[0])" [class.absent]="isAbsent(selectedRow!.wed[0])" [class.pending]="isPending(selectedRow!.wed[0])" title="Morning"></span>
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.wed[1])" [class.absent]="isAbsent(selectedRow!.wed[1])" [class.pending]="isPending(selectedRow!.wed[1])" title="Afternoon"></span>
-              </ng-container>
-              <ng-container *ngSwitchCase="'thu'">
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.thu[0])" [class.absent]="isAbsent(selectedRow!.thu[0])" [class.pending]="isPending(selectedRow!.thu[0])" title="Morning"></span>
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.thu[1])" [class.absent]="isAbsent(selectedRow!.thu[1])" [class.pending]="isPending(selectedRow!.thu[1])" title="Afternoon"></span>
-              </ng-container>
-              <ng-container *ngSwitchCase="'fri'">
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.fri[0])" [class.absent]="isAbsent(selectedRow!.fri[0])" [class.pending]="isPending(selectedRow!.fri[0])" title="Morning"></span>
-                <span class="mark-dot" [class.present]="isPresent(selectedRow!.fri[1])" [class.absent]="isAbsent(selectedRow!.fri[1])" [class.pending]="isPending(selectedRow!.fri[1])" title="Afternoon"></span>
-              </ng-container>
-            </ng-container>
-          </div>
-          <div class="session-labels">
-            <span>AM</span>
-            <span>PM</span>
+          <div class="day-trip" *ngFor="let trip of trips; let i = index">
+            <span
+              class="mark-dot"
+              aria-hidden="true"
+              [class.present]="isPresent(selectedRow![day.key][i])"
+              [class.absent]="isAbsent(selectedRow![day.key][i])"
+              [class.pending]="isPending(selectedRow![day.key][i])"
+            ></span>
+            <span>
+              <span class="day-trip-label">{{ trip.label }}</span>
+              {{ markLabel(selectedRow![day.key][i]) }}
+            </span>
           </div>
         </div>
-      </div>
-      <div class="legend">
-        <span class="legend-dot present"></span> Present
-        <span class="legend-dot absent" style="margin-left: 1rem"></span> Absent
-        <span class="legend-dot pending" style="margin-left: 1rem"></span> Upcoming
       </div>
     </div>
 
