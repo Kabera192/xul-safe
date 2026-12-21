@@ -122,10 +122,11 @@ public ResponseEntity<ApiResponse<List<ParentIncidentResponse>>> getParentIncide
      */
     @GetMapping("/{incidentId}")
     public ResponseEntity<ApiResponse<IncidentResponse>> getIncidentById(
-            @PathVariable Long incidentId
+            @PathVariable Long incidentId,
+            @AuthenticationPrincipal Jwt jwt
     ) {
         Incident incident =
-                incidentService.getIncidentById(incidentId);
+                incidentService.getIncidentById(incidentId, jwt);
 
         return ResponseEntity.ok(
                 new ApiResponse<>(
