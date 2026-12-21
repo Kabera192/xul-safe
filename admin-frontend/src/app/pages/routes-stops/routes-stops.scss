@@ -333,24 +333,13 @@
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
 
   &.route-modal {
-    max-width: 560px;
+    width: calc(100% - 2rem);
+    max-width: 500px;
+    padding: 0;
   }
 
   &.stop-modal {
     max-width: 560px;
-  }
-}
-
-.section-label {
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #9CA3AF;
-  margin: 1.1rem 0 0.75rem;
-
-  &:first-of-type {
-    margin-top: 0;
   }
 }
 
@@ -361,17 +350,221 @@
   margin: 1.1rem 0 0.75rem;
 }
 
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem 1.25rem;
-}
-
 .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
   margin-top: 1.25rem;
+}
+
+// Create / edit route modal
+.route-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.5rem 1.5rem 1.25rem;
+}
+
+.route-badge {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background-color: #1A56DB;
+  color: #ffffff;
+}
+
+.route-heading {
+  flex: 1;
+  min-width: 0;
+
+  h3 {
+    font-size: 1.2rem;
+    line-height: 1.3;
+    color: #111827;
+  }
+
+  p {
+    margin-top: 0.15rem;
+    font-size: 0.85rem;
+    color: #6B7280;
+  }
+}
+
+.route-close {
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #6B7280;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background-color: rgba(107, 114, 128, 0.15);
+  }
+}
+
+.route-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.25rem 1.5rem 1.5rem;
+}
+
+.route-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #FECACA;
+  border-radius: 10px;
+  background-color: #FEF2F2;
+  color: #DC2626;
+  animation: slideIn 0.2s ease-out;
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 0.05rem;
+  }
+}
+
+.route-error-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #991B1B;
+}
+
+.route-error-text {
+  margin-top: 0.1rem;
+  font-size: 0.85rem;
+  color: #7F1D1D;
+  overflow-wrap: anywhere;
+}
+
+.route-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+
+  label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #374151;
+  }
+
+  .required {
+    color: #DC2626;
+  }
+
+  .optional {
+    margin-left: 0.25rem;
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: #6B7280;
+  }
+
+  input,
+  textarea {
+    width: 100%;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid #D1D5DB;
+    border-radius: 10px;
+    background-color: #ffffff;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    color: #111827;
+    transition: border-color 0.15s, box-shadow 0.15s;
+
+    &::placeholder {
+      color: #9CA3AF;
+    }
+
+    &:focus {
+      outline: none;
+      border-color: #1A56DB;
+      box-shadow: 0 0 0 3px rgba(26, 86, 219, 0.15);
+    }
+  }
+
+  textarea {
+    min-height: 110px;
+    resize: vertical;
+  }
+}
+
+.route-field-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.char-count {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: #6B7280;
+}
+
+.route-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid #E5E7EB;
+
+  button {
+    padding: 0.65rem 1.15rem;
+    font-size: 0.875rem;
+  }
+}
+
+:host-context(html.dark-theme) {
+  // !important is needed to beat the global dark-theme input borders.
+  .route-field input:focus,
+  .route-field textarea:focus {
+    border-color: #60A5FA !important;
+    box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.25);
+  }
+
+  .route-count {
+    background-color: rgba(96, 165, 250, 0.15);
+    color: #93C5FD;
+  }
+
+  .route-error {
+    background-color: rgba(239, 68, 68, 0.12);
+    border-color: rgba(248, 113, 113, 0.4);
+    color: #F87171;
+  }
+
+  .route-error-title {
+    color: #FECACA;
+  }
+
+  .route-error-text {
+    color: #FCA5A5;
+  }
+
+  .route-field label {
+    color: #CBD5E1;
+  }
+
+  .route-heading p,
+  .route-close,
+  .char-count,
+  .route-field .optional {
+    color: #94A3B8;
+  }
+
+  .route-modal-footer {
+    border-top-color: #334155;
+  }
 }
 
 app-map-picker {
@@ -431,12 +624,6 @@ app-map-picker {
     svg {
       color: #059669;
     }
-  }
-}
-
-@media (max-width: 640px) {
-  .form-grid {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -559,21 +746,6 @@ app-map-picker {
 
   &:hover {
     background-color: #F9FAFB;
-  }
-}
-
-.select {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid #E5E7EB;
-  border-radius: 8px;
-  font-size: 0.85rem;
-  cursor: pointer;
-
-  .chev {
-    color: #9CA3AF;
   }
 }
 
