@@ -113,6 +113,27 @@
         No photos or voice notes attached.
       </div>
     </div>
-    <button class="close-btn" type="button" (click)="closeDetail()">Close</button>
+    <div class="resolve-box" *ngIf="selectedIncident?.status === 'ACTIVE'">
+      <button *ngIf="resolveStep === 'idle'" class="resolve-btn" type="button" (click)="startResolve()">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+        Mark as resolved
+      </button>
+      <ng-container *ngIf="resolveStep !== 'idle'">
+        <p class="resolve-question">
+          <strong>Mark this incident as resolved?</strong>
+          Everyone who was notified about it will be told it is over. This cannot be undone.
+        </p>
+        <p class="resolve-error" role="alert" *ngIf="resolveError">{{ resolveError }}</p>
+        <div class="resolve-actions">
+          <button class="resolve-cancel" type="button" [disabled]="resolveStep === 'saving'" (click)="cancelResolve()">Cancel</button>
+          <button class="resolve-btn" type="button" [disabled]="resolveStep === 'saving'" (click)="confirmResolve()">
+            {{ resolveStep === 'saving' ? 'Resolving...' : 'Yes, resolve' }}
+          </button>
+        </div>
+      </ng-container>
+    </div>
+    <button class="close-btn" type="button" [disabled]="resolveStep === 'saving'" (click)="closeDetail()">Close</button>
   </aside>
 </div>

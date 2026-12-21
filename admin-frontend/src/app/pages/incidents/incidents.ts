@@ -11,7 +11,7 @@ import {
   IncidentType,
   JourneyImpact,
 } from '../../models';
-import { catchError, of, finalize, forkJoin } from 'rxjs';
+import { catchError, of, finalize, forkJoin, timeout } from 'rxjs';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
 
 type IncidentSortColumn = 'type' | 'reportedBy' | 'busAffected' | 'status' | 'reportedAt';
@@ -53,6 +53,8 @@ export class Incidents implements OnInit, OnDestroy {
   // Detail side panel
   showDetailPanel = false;
   selectedIncident: IncidentRow | null = null;
+  resolveStep: 'idle' | 'confirm' | 'saving' = 'idle';
+  resolveError = '';
   isLoadingAttachments = false;
   attachmentPreviews: AttachmentPreview[] = [];
 
@@ -157,10 +159,47 @@ export class Incidents implements OnInit, OnDestroy {
   openDetail(row: IncidentRow): void {
     this.selectedIncident = row;
     this.showDetailPanel = true;
+    this.cancelResolve();
     this.loadAttachments(row.id);
   }
 
+  startResolve(): void {
+    this.resolveStep = 'confirm';
+    this.resolveError = '';
+  }
+
+  cancelResolve(): void {
+    this.resolveStep = 'idle';
+    this.resolveError = '';
+  }
+
+  /** Resolving also notifies everyone who was told about the incident. */
+  confirmResolve(): void {
+    const row = this.selectedIncident;
+    if (!row || this.resolveStep === 'saving') return;
+
+    this.resolveStep = 'saving';
+    this.resolveError = '';
+
+    this.incidentService.resolve(row.id).pipe(timeout(10000)).subscribe({
+      next: (incident) => {
+        // The row is shared with the table, so its status pill updates too.
+        row.status = incident?.status ?? 'RESOLVED';
+        this.resolveStep = 'idle';
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.resolveError = err?.name === 'TimeoutError'
+          ? 'The server did not respond in time. Refresh the page to check whether it was resolved.'
+          : (err?.message || 'The incident could not be resolved. Please try again.');
+        this.resolveStep = 'confirm';
+        this.cdr.detectChanges();
+      },
+    });
+  }
+
   closeDetail(): void {
+    if (this.resolveStep === 'saving') return;
     this.showDetailPanel = false;
     this.selectedIncident = null;
     this.revokeAttachmentUrls();
