@@ -189,6 +189,23 @@
   font-weight: 500;
 }
 
+.overview-split {
+  font-size: 0.75rem;
+  color: #6B7280;
+}
+
+.trip-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  white-space: nowrap;
+
+  & + & {
+    margin-top: 0.35rem;
+  }
+}
+
 .overview-indicator {
   position: absolute;
   top: 0;

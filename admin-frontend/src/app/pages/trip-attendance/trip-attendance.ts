@@ -8,6 +8,8 @@ import { applySort, initialSortState, SortState, sortIndicator, toggleSort } fro
 
 type AttendanceSortColumn = 'name' | 'bus';
 
+type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri';
+
 type AttendanceRow = {
   no: string;
   name: string;
@@ -29,6 +31,19 @@ type AttendanceRow = {
 export class TripAttendance implements OnInit {
   private journeyService = inject(JourneyService);
   private cdr = inject(ChangeDetectorRef);
+
+  readonly days: { label: string; key: DayKey }[] = [
+    { label: 'Monday', key: 'mon' },
+    { label: 'Tuesday', key: 'tue' },
+    { label: 'Wednesday', key: 'wed' },
+    { label: 'Thursday', key: 'thu' },
+    { label: 'Friday', key: 'fri' }
+  ];
+  /** Position in each day's marks matches the order the backend sends them. */
+  readonly trips = [
+    { short: 'AM', label: 'Morning' },
+    { short: 'PM', label: 'Afternoon' }
+  ];
 
   searchTerm = '';
   periodLabel = '';
@@ -202,6 +217,11 @@ export class TripAttendance implements OnInit {
     return mark === 'absent';
   }
 
+  markLabel(mark: AttendanceMark | undefined): string {
+    if (!mark) return 'No data';
+    return { present: 'Present', absent: 'Absent', pending: 'Upcoming' }[mark];
+  }
+
   openDetail(row: AttendanceRow): void {
     this.selectedRow = row;
     this.showDetailPanel = true;
@@ -221,13 +241,7 @@ export class TripAttendance implements OnInit {
   }
 
   private printPdf(rows: AttendanceRow[], title: string): void {
-    const days: { label: string; key: keyof AttendanceRow }[] = [
-      { label: 'Monday',    key: 'mon' },
-      { label: 'Tuesday',   key: 'tue' },
-      { label: 'Wednesday', key: 'wed' },
-      { label: 'Thursday',  key: 'thu' },
-      { label: 'Friday',    key: 'fri' },
-    ];
+    const days = this.days;
 
     const badge = (mark: AttendanceMark | undefined) => {
       if (mark === 'present') {
@@ -245,7 +259,7 @@ export class TripAttendance implements OnInit {
         <td>${row.name}</td>
         <td>${row.bus}</td>
         ${days.map(d => {
-          const marks = row[d.key] as AttendanceMark[];
+          const marks = row[d.key];
           return `<td>
             <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
               <div style="display:flex;align-items:center;gap:6px;">
@@ -294,6 +308,7 @@ export class TripAttendance implements OnInit {
   <div class="legend">
     <span style="display:inline-block;background:#D1FAE5;color:#065F46;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;">✓ Present</span>
     <span style="display:inline-block;background:#FEE2E2;color:#991B1B;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;">✗ Absent</span>
+    <span style="display:inline-block;background:#F3F4F6;color:#6B7280;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;">• Upcoming</span>
   </div>
   <table>
     <thead>

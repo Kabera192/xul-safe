@@ -12,6 +12,13 @@ import { RouteService } from '../../services/route.service';
 import { BusAttendanceToday, Notification } from '../../models';
 import { catchError, finalize, forkJoin, Observable, of, timeout } from 'rxjs';
 
+/** One trip status counted across today's morning and afternoon trips. */
+interface TripCount {
+  total: number;
+  morning: number;
+  afternoon: number;
+}
+
 interface NotificationViewModel {
   id: number;
   type: string;
@@ -48,9 +55,9 @@ export class Dashboard implements OnInit {
 
   // null means the data isn't available, which is not the same as zero.
   todayTrips: {
-    scheduled: number | null;
-    inProgress: number | null;
-    completed: number | null;
+    scheduled: TripCount | null;
+    inProgress: TripCount | null;
+    completed: TripCount | null;
     studentsTransported: number | null;
   } = {
     scheduled: null,
@@ -68,7 +75,7 @@ export class Dashboard implements OnInit {
     totalStudents: number | null;
     present: number | null;
     absent: number | null;
-    status: string;
+    trips: Array<{ label: string; status: string }>;
   }> = [];
 
   notifications: NotificationViewModel[] = [];
@@ -127,12 +134,16 @@ export class Dashboard implements OnInit {
         status: bus.status === 'ACTIVE' ? 'active' : 'inactive'
       }));
 
-      // Today's trips overview — derived from each bus's actual tracking
-      // records for today, not just whether the bus is generally "active"
-      // in the fleet. "Students Today" is how many have actually boarded
+      // Today's trips overview — every bus on a route has a morning and an
+      // afternoon trip, each counted on its own from today's actual tracking
+      // records, not whether the bus is generally "active". "Students Today" is how many have actually boarded
       // or been dropped off so far today, not the total student headcount.
-      const countByStatus = (status: BusAttendanceToday['tripStatus']): number | null =>
-        todayAttendance ? todayAttendance.filter((b) => b.tripStatus === status).length : null;
+      const countByStatus = (status: BusAttendanceToday['tripStatus']): TripCount | null => {
+        if (!todayAttendance) return null;
+        const morning = todayAttendance.filter((b) => b.morningStatus === status).length;
+        const afternoon = todayAttendance.filter((b) => b.afternoonStatus === status).length;
+        return { total: morning + afternoon, morning, afternoon };
+      };
       this.todayTrips = {
         scheduled: countByStatus('SCHEDULED'),
         inProgress: countByStatus('IN_PROGRESS'),
@@ -153,7 +164,10 @@ export class Dashboard implements OnInit {
         totalStudents: students?.filter((s) => s.busId === bus.busId).length ?? null,
         present: bus.present,
         absent: bus.absent,
-        status: statusLabel[bus.tripStatus]
+        trips: [
+          { label: 'Morning', status: statusLabel[bus.morningStatus] },
+          { label: 'Afternoon', status: statusLabel[bus.afternoonStatus] }
+        ]
       }));
 
       this.cdr.detectChanges();

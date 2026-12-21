@@ -14,12 +14,17 @@ public class BusAttendanceTodayDto {
     /** Null while the trip hasn't started (tripStatus == SCHEDULED) — no one could truthfully be marked present or absent yet. */
     private Integer present;
     private Integer absent;
-    private String tripStatus; // SCHEDULED | IN_PROGRESS | COMPLETED
+    private String tripStatus; // SCHEDULED | IN_PROGRESS | COMPLETED — whichever of today's trips was latest
+
+    // Each of today's two trips on its own, same values as tripStatus.
+    private String morningStatus;
+    private String afternoonStatus;
 
     public BusAttendanceTodayDto() {}
 
     public BusAttendanceTodayDto(Long busId, String plateNumber, String routeName, String date,
-                                  Integer present, Integer absent, String tripStatus) {
+                                  Integer present, Integer absent, String tripStatus,
+                                  String morningStatus, String afternoonStatus) {
         this.busId = busId;
         this.plateNumber = plateNumber;
         this.routeName = routeName;
@@ -27,6 +32,8 @@ public class BusAttendanceTodayDto {
         this.present = present;
         this.absent = absent;
         this.tripStatus = tripStatus;
+        this.morningStatus = morningStatus;
+        this.afternoonStatus = afternoonStatus;
     }
 
     public Long getBusId() { return busId; }
@@ -43,4 +50,8 @@ public class BusAttendanceTodayDto {
     public void setAbsent(Integer absent) { this.absent = absent; }
     public String getTripStatus() { return tripStatus; }
     public void setTripStatus(String tripStatus) { this.tripStatus = tripStatus; }
+    public String getMorningStatus() { return morningStatus; }
+    public void setMorningStatus(String morningStatus) { this.morningStatus = morningStatus; }
+    public String getAfternoonStatus() { return afternoonStatus; }
+    public void setAfternoonStatus(String afternoonStatus) { this.afternoonStatus = afternoonStatus; }
 }
