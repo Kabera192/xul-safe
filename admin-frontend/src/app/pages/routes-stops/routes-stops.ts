@@ -6,7 +6,7 @@ import { RouteService } from '../../services/route.service';
 import { BusService } from '../../services/bus.service';
 import { StudentService } from '../../services/student.service';
 import { Bus, BusStop, Child, ChildDetail, Route } from '../../models';
-import { catchError, of, finalize, timeout, forkJoin, Subject, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
+import { catchError, of, finalize, map, timeout, forkJoin, Observable, Subject, debounceTime, distinctUntilChanged, switchMap, throwError } from 'rxjs';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
 import { MapPickerComponent } from '../../shared/map-picker/map-picker.component';
 import { GeocodingService, PlaceSuggestion } from '../../shared/geocoding.service';
@@ -38,15 +38,8 @@ export class RoutesStops implements OnInit, OnDestroy {
   searchTerm = '';
   showRouteModal = false;
   routeName = '';
-  routeStart = '';
-  routeEnd = '';
   routeDescription = '';
-  routeStartSuggestions: PlaceSuggestion[] = [];
-  routeEndSuggestions: PlaceSuggestion[] = [];
-  isSearchingRouteStart = false;
-  isSearchingRouteEnd = false;
-  private routeStartSearch$ = new Subject<string>();
-  private routeEndSearch$ = new Subject<string>();
+  routeError: { title: string; message: string } | null = null;
   isLoading = false;
   isLoadingStops = false;
   isSaving = false;
@@ -90,33 +83,11 @@ export class RoutesStops implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.routeStartSearch$.complete();
-    this.routeEndSearch$.complete();
     this.stopSearch$.complete();
     this.clearLocateTimeout();
   }
 
   private setupLocationSearch(): void {
-    this.routeStartSearch$.pipe(
-      debounceTime(250),
-      distinctUntilChanged(),
-      switchMap((query) => this.geocodingService.searchPlaces(query))
-    ).subscribe((suggestions) => {
-      this.routeStartSuggestions = suggestions;
-      this.isSearchingRouteStart = false;
-      this.cdr.detectChanges();
-    });
-
-    this.routeEndSearch$.pipe(
-      debounceTime(250),
-      distinctUntilChanged(),
-      switchMap((query) => this.geocodingService.searchPlaces(query))
-    ).subscribe((suggestions) => {
-      this.routeEndSuggestions = suggestions;
-      this.isSearchingRouteEnd = false;
-      this.cdr.detectChanges();
-    });
-
     this.stopSearch$.pipe(
       debounceTime(250),
       distinctUntilChanged(),
@@ -126,38 +97,6 @@ export class RoutesStops implements OnInit, OnDestroy {
       this.isSearchingStop = false;
       this.cdr.detectChanges();
     });
-  }
-
-  onRouteStartQueryChange(value: string): void {
-    const trimmed = value.trim();
-    if (trimmed.length < 3) {
-      this.routeStartSuggestions = [];
-      this.isSearchingRouteStart = false;
-      return;
-    }
-    this.isSearchingRouteStart = true;
-    this.routeStartSearch$.next(trimmed);
-  }
-
-  onRouteEndQueryChange(value: string): void {
-    const trimmed = value.trim();
-    if (trimmed.length < 3) {
-      this.routeEndSuggestions = [];
-      this.isSearchingRouteEnd = false;
-      return;
-    }
-    this.isSearchingRouteEnd = true;
-    this.routeEndSearch$.next(trimmed);
-  }
-
-  selectRouteStartSuggestion(suggestion: PlaceSuggestion): void {
-    this.routeStart = suggestion.name;
-    this.routeStartSuggestions = [];
-  }
-
-  selectRouteEndSuggestion(suggestion: PlaceSuggestion): void {
-    this.routeEnd = suggestion.name;
-    this.routeEndSuggestions = [];
   }
 
   loadRoutes(): void {
@@ -239,9 +178,8 @@ export class RoutesStops implements OnInit, OnDestroy {
   openEditModal(route: Route, event: Event): void {
     event.stopPropagation();
     this.editingRoute = route;
+    this.routeError = null;
     this.routeName = route.name;
-    this.routeStart = route.startLocation || '';
-    this.routeEnd = route.endLocation || '';
     this.routeDescription = route.description || '';
     this.showRouteModal = true;
   }
@@ -254,13 +192,8 @@ export class RoutesStops implements OnInit, OnDestroy {
 
   private resetRouteForm(): void {
     this.routeName = '';
-    this.routeStart = '';
-    this.routeEnd = '';
     this.routeDescription = '';
-    this.routeStartSuggestions = [];
-    this.routeEndSuggestions = [];
-    this.isSearchingRouteStart = false;
-    this.isSearchingRouteEnd = false;
+    this.routeError = null;
   }
 
   get isEditMode(): boolean {
@@ -271,6 +204,12 @@ export class RoutesStops implements OnInit, OnDestroy {
     return this.isEditMode ? 'Edit route' : 'Create a route';
   }
 
+  get modalSubtitle(): string {
+    return this.isEditMode
+      ? 'Update the name or description of this route.'
+      : 'Name your route now, then add its bus stops.';
+  }
+
   get submitButtonText(): string {
     if (this.isSaving) {
       return this.isEditMode ? 'Saving...' : 'Creating...';
@@ -279,26 +218,32 @@ export class RoutesStops implements OnInit, OnDestroy {
   }
 
   saveRoute(): void {
-    if (!this.routeName.trim()) {
+    if (this.isSaving || !this.routeName.trim()) {
       return;
     }
 
     this.isSaving = true;
+    this.routeError = null;
     this.errorMessage = '';
     this.successMessage = '';
 
     const routeData: Route = {
       name: this.routeName.trim(),
-      startLocation: this.routeStart.trim(),
-      endLocation: this.routeEnd.trim(),
       description: this.routeDescription.trim()
     };
+    const editingId = this.editingRoute?.id;
+    const knownIds = new Set(this.routes.map((route) => route.id));
 
-    const request$ = this.isEditMode
-      ? this.routeService.update(this.editingRoute!.id!, routeData)
+    const request$: Observable<unknown> = this.isEditMode
+      ? this.routeService.update(editingId!, routeData)
       : this.routeService.create(routeData);
 
     request$.pipe(
+      timeout(10000),
+      // No reply doesn't mean no save, so check before reporting a failure.
+      catchError((error) => error.name === 'TimeoutError'
+        ? this.confirmRouteSaved(routeData, knownIds, editingId)
+        : throwError(() => error)),
       finalize(() => {
         this.isSaving = false;
         this.cdr.detectChanges();
@@ -321,12 +266,57 @@ export class RoutesStops implements OnInit, OnDestroy {
       },
       error: (error) => {
         console.error('Failed to save route:', error);
-        this.errorMessage = this.isEditMode
-          ? 'Failed to update route. Please try again.'
-          : 'Failed to create route. Please try again.';
+        this.routeError = this.describeRouteError(error);
         this.cdr.detectChanges();
       }
     });
+  }
+
+  /** After a timeout, completes if the route was stored anyway; otherwise errors. */
+  private confirmRouteSaved(expected: Route, knownIds: Set<number | undefined>, editingId?: number): Observable<void> {
+    return this.routeService.getAll().pipe(
+      timeout(5000),
+      catchError(() => throwError(() => ({ name: 'SaveUnconfirmed' }))),
+      map((routes) => {
+        this.routes = routes;
+        const saved = routes.some((route) =>
+          (editingId != null ? route.id === editingId : !knownIds.has(route.id)) &&
+          route.name === expected.name &&
+          (route.description ?? '') === expected.description
+        );
+        if (!saved) throw { name: 'SaveTimedOut' };
+      })
+    );
+  }
+
+  private describeRouteError(error: { name?: string; message?: string; cause?: unknown }): { title: string; message: string } {
+    const title = this.isEditMode ? "Your changes weren't saved" : "Route wasn't created";
+
+    if (error.name === 'SaveUnconfirmed') {
+      return {
+        title: "We couldn't confirm the save",
+        message: 'The server stopped replying, so the route may or may not be saved. Refresh the page and check the routes list before trying again.'
+      };
+    }
+    if (error.name === 'SaveTimedOut') {
+      return { title, message: 'The server took too long to reply. Wait a moment, then try again.' };
+    }
+
+    const status = (error.cause as { status?: number } | undefined)?.status;
+    switch (status) {
+      case 0:
+        return { title, message: "We couldn't reach the server. Check your connection and that the backend is running, then try again." };
+      case 401:
+        return { title, message: 'Your session has expired. Log in again to continue.' };
+      case 403:
+        return { title, message: "Your account doesn't have permission to manage routes." };
+      case 400:
+      case 404:
+      case 409:
+        return { title, message: error.message || 'The server rejected these details. Check them and try again.' };
+      default:
+        return { title, message: 'Something went wrong on the server. Try again, and contact support if it keeps happening.' };
+    }
   }
 
   deleteRoute(route: Route, event: Event): void {
