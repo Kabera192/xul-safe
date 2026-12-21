@@ -286,6 +286,15 @@ bool _incidentActionsOpen = false;
       return;
     }
 
+    // Pick up children added since this page loaded — the backend checks the
+    // current list, so a stale one here would block the journey.
+    try {
+      final latest = await ChildService.getMyBusChildren();
+      if (!mounted) return;
+      setState(() =>
+          _children = latest.map(ChildModel.fromApiResponse).toList());
+    } catch (_) {}
+
     // Afternoon: check morning boarding records first
     List<AttendanceRecordModel> morningRecords = [];
     try {
@@ -297,16 +306,18 @@ bool _incidentActionsOpen = false;
 
     final alreadyRecorded = morningRecords.any((r) => r.boarded);
 
-    if (!alreadyRecorded) {
+    // Skip children marked absent, and those who joined the bus after the
+    // morning journey and so have no morning attendance to take.
+    final skipIds = morningRecords
+        .where((r) => r.isAbsent || !r.attendanceRequired)
+        .map((r) => r.childId)
+        .toSet();
+    final childrenForPopup =
+        _children.where((c) => !skipIds.contains(c.id)).toList();
+
+    if (!alreadyRecorded && childrenForPopup.isNotEmpty) {
       // No morning boarding recorded — ask driver to confirm who's on the bus
       if (!mounted) return;
-      final absentIds = morningRecords
-          .where((r) => r.isAbsent)
-          .map((r) => r.childId)
-          .toSet();
-      final childrenForPopup =
-          _children.where((c) => !absentIds.contains(c.id)).toList();
-
       _popupShowing = true;
       await showModalBottomSheet<bool>(
         context: context,

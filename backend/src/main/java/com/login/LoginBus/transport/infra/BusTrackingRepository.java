@@ -1,10 +1,13 @@
 package com.login.LoginBus.transport.infra;
 
+import com.login.LoginBus.transport.domain.TripType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -77,4 +80,17 @@ public interface BusTrackingRepository extends JpaRepository<BusTrackingJpaEntit
      */
     @Query("SELECT bt FROM BusTrackingJpaEntity bt WHERE bt.updatedAt >= :sinceMillis ORDER BY bt.updatedAt DESC")
     List<BusTrackingJpaEntity> findAllUpdatedSince(@Param("sinceMillis") Long sinceMillis);
+
+    boolean existsByBusIdAndTripTypeAndEndedAtGreaterThanEqual(Long busId, TripType tripType, Long sinceMillis);
+
+    /**
+     * Whether this bus's morning journey was properly ended today. Ending it
+     * requires every child then on the bus to be marked present or absent, so
+     * afterwards a child with no morning record must have joined the bus later
+     * and has no morning attendance to take.
+     */
+    default boolean isMorningJourneyCompletedToday(Long busId) {
+        long startOfDay = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        return existsByBusIdAndTripTypeAndEndedAtGreaterThanEqual(busId, TripType.MORNING_PICKUP, startOfDay);
+    }
 }

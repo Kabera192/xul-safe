@@ -54,6 +54,10 @@ public class AttendanceWithChildDto {
     @JsonProperty("absentAt")
     private Long absentAt;
 
+    /** false = the child joined the bus after this session's journey, so there is nothing to take */
+    @JsonProperty("attendanceRequired")
+    private boolean attendanceRequired = true;
+
     public AttendanceWithChildDto() {}
 
     public AttendanceWithChildDto(String childId, String childName, String grade, String gender,
@@ -111,5 +115,8 @@ public class AttendanceWithChildDto {
 
     public Long getAbsentAt() { return absentAt; }
     public void setAbsentAt(Long absentAt) { this.absentAt = absentAt; }
+
+    public boolean isAttendanceRequired() { return attendanceRequired; }
+    public void setAttendanceRequired(boolean attendanceRequired) { this.attendanceRequired = attendanceRequired; }
 }
 

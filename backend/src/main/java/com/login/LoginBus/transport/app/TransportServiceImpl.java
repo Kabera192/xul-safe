@@ -290,8 +290,8 @@ public class TransportServiceImpl implements TransportService, TransportPublicSe
             }
         }
 
-        // The afternoon drop-off can't start until every child on this bus
-        // has a resolved morning record (dropped off, or marked absent), and
+        // The afternoon drop-off can't start until every child who was on this
+        // bus in the morning has a resolved record (dropped off, or absent), and
         // the afternoon boarding attendance (present/absent at school) has
         // itself been taken for every child.
         if (tracking.getTripType() == TripType.AFTERNOON_DROPOFF) {
@@ -397,11 +397,15 @@ public class TransportServiceImpl implements TransportService, TransportPublicSe
         Set<String> reportedAbsentIds = childIdsWithReportedAbsence(
                 busChildren.stream().map(ChildJpaEntity::getId).collect(Collectors.toList()),
                 today, List.of(AbsenceType.MORNING, AbsenceType.MULTIPLE_DAYS));
+        boolean morningCompleted = busTrackingRepository.isMorningJourneyCompletedToday(busId);
 
         long pending = busChildren.stream().filter(child -> {
             if (reportedAbsentIds.contains(child.getId())) return false;
             AttendanceJpaEntity rec = morningRecords.get(child.getId());
-            return rec == null || !(rec.isDroppedOff() || rec.isAbsent());
+            // No record after a completed morning journey: the child joined
+            // this bus later, so there is no morning attendance to take.
+            if (rec == null) return !morningCompleted;
+            return !(rec.isDroppedOff() || rec.isAbsent());
         }).count();
 
         if (pending > 0) {
@@ -548,6 +552,7 @@ public class TransportServiceImpl implements TransportService, TransportPublicSe
         }
 
         entity.setStatus(BusTrackingStatus.NOT_IN_ROUTE);
+        entity.setEndedAt(System.currentTimeMillis());
         busTrackingRepository.save(entity);
 
         // Morning pickup only has one destination — school — so unlike the
