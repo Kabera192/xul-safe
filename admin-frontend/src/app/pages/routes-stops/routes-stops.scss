@@ -124,30 +124,19 @@
   }
 }
 
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  background-color: #F9FAFB;
-  border: 1px solid #E5E7EB;
-  border-radius: 8px;
-  padding: 0.4rem 0.75rem;
+// The shared search bar (see shared/search-bar) sits under the card header.
+app-search-bar.route-search {
+  margin-bottom: 1rem;
+}
 
-  svg {
-    color: #9CA3AF;
-  }
-
-  input {
-    border: none;
-    background: transparent;
-    font-size: 0.8rem;
-    outline: none;
-    width: 140px;
-
-    &::placeholder {
-      color: #9CA3AF;
-    }
-  }
+.route-count {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background-color: #E8F0FE;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #1A56DB;
 }
 
 .route-list {

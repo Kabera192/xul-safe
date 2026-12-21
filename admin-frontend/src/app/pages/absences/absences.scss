@@ -114,27 +114,6 @@
   flex-wrap: wrap;
 }
 
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  background: #F9FAFB;
-  border: 1px solid #E5E7EB;
-  border-radius: 8px;
-  padding: 0.4rem 0.75rem;
-
-  svg { color: #9CA3AF; flex-shrink: 0; }
-
-  input {
-    border: none;
-    background: transparent;
-    font-size: 0.82rem;
-    outline: none;
-    width: 200px;
-    &::placeholder { color: #9CA3AF; }
-  }
-}
-
 .status-tabs {
   display: flex;
   gap: 0.35rem;
