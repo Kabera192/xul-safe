@@ -31,3 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
+.env
+
+### Files uploaded through the app (child photos, incident evidence) ###
+uploads/
