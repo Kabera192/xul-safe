@@ -13,6 +13,7 @@ import {
 } from '../../models';
 import { catchError, of, finalize, forkJoin } from 'rxjs';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 type IncidentSortColumn = 'type' | 'reportedBy' | 'busAffected' | 'status' | 'reportedAt';
 
@@ -37,7 +38,7 @@ interface AttachmentPreview {
 @Component({
   selector: 'app-incidents',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SearchBar],
   templateUrl: './incidents.html',
   styleUrl: './incidents.scss',
 })

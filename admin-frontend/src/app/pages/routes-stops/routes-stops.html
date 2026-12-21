@@ -25,14 +25,12 @@
     <div class="card routes-card">
       <div class="card-header">
         <h2>Routes</h2>
-        <div class="search-box">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input type="text" placeholder="Search a route" [(ngModel)]="searchTerm" />
-        </div>
+        <span class="route-count" *ngIf="!isLoading && routes.length > 0" aria-live="polite">
+          {{ searchTerm.trim() ? filteredRoutes.length + ' of ' + routes.length : routes.length }}
+        </span>
       </div>
+
+      <app-search-bar class="route-search" [(value)]="searchTerm" placeholder="Search routes" />
 
       <div class="route-list">
         <div class="loading-state" *ngIf="isLoading">Loading routes...</div>
@@ -60,7 +58,9 @@
             </button>
           </div>
         </div>
-        <div class="empty-state" *ngIf="!isLoading && filteredRoutes.length === 0">No routes found.</div>
+        <div class="empty-state" *ngIf="!isLoading && filteredRoutes.length === 0">
+          {{ searchTerm.trim() ? 'No routes match “' + searchTerm.trim() + '”.' : 'No routes yet. Add your first route to get started.' }}
+        </div>
       </div>
     </div>
 

@@ -8,6 +8,7 @@ import { RouteService } from '../../services/route.service';
 import { Bus, Conductor, Route } from '../../models';
 import { catchError, finalize, forkJoin, of, timeout } from 'rxjs';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 type ConductorSortColumn = 'name' | 'bus' | 'route' | 'phone' | 'status';
 
@@ -24,7 +25,7 @@ interface ConductorRow {
 @Component({
   selector: 'app-bus-conductors',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, SearchBar],
   templateUrl: './bus-conductors.html',
   styleUrl: './bus-conductors.scss',
 })
