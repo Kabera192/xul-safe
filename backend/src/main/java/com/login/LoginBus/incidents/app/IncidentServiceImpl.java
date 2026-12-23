@@ -340,6 +340,8 @@ public List<ParentIncidentResponse> getParentIncidents(Jwt jwt) {
             );
         }
 
+        JourneyImpact previousImpact = entity.getJourneyImpact();
+
         if (request.getJourneyImpact() != null) {
             entity.setJourneyImpact(
                     request.getJourneyImpact()
@@ -360,6 +362,22 @@ public List<ParentIncidentResponse> getParentIncidents(Jwt jwt) {
         if (request.getAffectedChildIds() != null) {
             finalChildIds =
                     copyStringSet(request.getAffectedChildIds());
+        }
+
+        /*
+         * A child-only report (e.g. a sick student) is filed without the bus.
+         * If the driver later says the journey is delayed or stopped, the bus
+         * is now affected too, so its parents can be told, the same as when
+         * such a report is created with that impact.
+         */
+        if (isTransportUser(user)
+                && request.getAffectedBusIds() == null
+                && finalBusIds.isEmpty()
+                && entity.getJourneyImpact() != JourneyImpact.NONE) {
+            Bus assignedBus = transportService.getAssignedBusForUser(userId);
+            if (assignedBus != null && assignedBus.getId() != null) {
+                finalBusIds.add(assignedBus.getId());
+            }
         }
 
         validateAffectedReferences(
@@ -384,8 +402,13 @@ public List<ParentIncidentResponse> getParentIncidents(Jwt jwt) {
          * They record the transport context that existed when the incident
          * was originally reported.
          */
+        Incident updated = incidentRepository.save(entity).toDomain();
 
-        return incidentRepository.save(entity).toDomain();
+        if (previousImpact != updated.getJourneyImpact()) {
+            sendImpactChangedNotifications(updated, previousImpact, userId);
+        }
+
+        return updated;
     }
 
     @Override
@@ -427,7 +450,10 @@ public List<ParentIncidentResponse> getParentIncidents(Jwt jwt) {
         entity.setResolvedBy(userId);
         entity.setResolvedAt(System.currentTimeMillis());
 
-        return incidentRepository.save(entity).toDomain();
+        Incident resolved = incidentRepository.save(entity).toDomain();
+        sendResolvedNotifications(resolved, userId);
+
+        return resolved;
     }
 
     @Override
@@ -1023,48 +1049,15 @@ private void validateTransportUserCreatedIncident(
     private void sendIncidentNotifications(
             Incident incident
     ) {
-        try {
-            Set<Long> adminIds = accountsService
-                    .getUsersByRole(UserRole.ADMIN)
-                    .stream()
-                    .map(User::getId)
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toSet());
+        notifyOrFail("Incident was not reported", () -> {
+            IncidentAudience audience = audienceFor(
+                    incident,
+                    incident.getJourneyImpact() != JourneyImpact.NONE
+            );
 
-            Set<Long> affectedChildParentIds = new HashSet<>();
-
-            for (String childId : incident.getAffectedChildIds()) {
-                Child child = studentsService.getChildById(childId);
-
-                if (child != null && child.getParentId() != null) {
-                    affectedChildParentIds.add(child.getParentId());
-                }
-            }
-
-            /*
-             * Admins and parents of directly affected children may receive
-             * the actual incident description.
-             */
-            Set<Long> detailedRecipients = new HashSet<>(adminIds);
-            detailedRecipients.addAll(affectedChildParentIds);
-
-            /*
-             * A bus-only incident has no child-specific private detail, so
-             * parents on the affected bus can receive the normal description.
-             */
-            if (incident.getAffectedChildIds().isEmpty()) {
-                for (Long busId : incident.getAffectedBusIds()) {
-                    for (Child child : studentsService.getChildrenForBus(busId)) {
-                        if (child.getParentId() != null) {
-                            detailedRecipients.add(child.getParentId());
-                        }
-                    }
-                }
-            }
-
-            if (!detailedRecipients.isEmpty()) {
+            if (!audience.detailed().isEmpty()) {
                 notificationsService.sendNotificationToUsers(
-                        List.copyOf(detailedRecipients),
+                        List.copyOf(audience.detailed()),
                         incident.getCreatedBy(),
                         notificationTypeFor(incident),
                         NotificationCategory.INCIDENT_REPORTED,
@@ -1085,56 +1078,202 @@ private void validateTransportUserCreatedIncident(
              *
              * They do NOT receive the child-specific description.
              */
-            if (!incident.getAffectedChildIds().isEmpty()
-                    && incident.getJourneyImpact() != JourneyImpact.NONE) {
+            if (!audience.operational().isEmpty()) {
+                notificationsService.sendNotificationToUsers(
+                        List.copyOf(audience.operational()),
+                        incident.getCreatedBy(),
+                        notificationTypeFor(incident),
+                        NotificationCategory.INCIDENT_REPORTED,
+                        "Journey affected by incident",
+                        sanitizedOperationalDescription(incident),
+                        // "kind"=OPERATIONAL + the journey impact is enough for the
+                        // client to fully regenerate this (fixed, non-free-text)
+                        // message in the viewer's own language.
+                        Map.of(
+                                "kind", "OPERATIONAL",
+                                "journeyImpact", incident.getJourneyImpact().name()
+                        )
+                );
+            }
+        });
+    }
 
-                Set<Long> operationalRecipients = new HashSet<>();
+    /**
+     * Everyone who was told about the incident hears that it is over:
+     * detailed recipients see which incident, bus parents who only got the
+     * operational notice get a matching neutral message. The reporter is
+     * told too when someone else (an admin) resolved it.
+     */
+    private void sendResolvedNotifications(
+            Incident incident,
+            Long resolvedBy
+    ) {
+        notifyOrFail("Incident was not resolved", () -> {
+            IncidentAudience audience = audienceFor(
+                    incident,
+                    incident.getJourneyImpact() != JourneyImpact.NONE
+            );
 
-                for (Long busId : incident.getAffectedBusIds()) {
-                    for (Child child : studentsService.getChildrenForBus(busId)) {
-                        if (child.getParentId() != null) {
-                            operationalRecipients.add(child.getParentId());
-                        }
-                    }
-                }
+            Set<Long> detailed = new HashSet<>(audience.detailed());
+            if (incident.getCreatedBy() != null) {
+                detailed.add(incident.getCreatedBy());
+            }
+            detailed.remove(resolvedBy);
 
-                // They already received the detailed message.
-                operationalRecipients.removeAll(affectedChildParentIds);
-
-                // Admins already received the detailed message as well.
-                operationalRecipients.removeAll(adminIds);
-
-                if (!operationalRecipients.isEmpty()) {
-                    String operationalMessage =
-        sanitizedOperationalDescription(incident);
-
-                    notificationsService.sendNotificationToUsers(
-                            List.copyOf(operationalRecipients),
-                            incident.getCreatedBy(),
-                            notificationTypeFor(incident),
-                            NotificationCategory.INCIDENT_REPORTED,
-                            "Journey affected by incident",
-                            operationalMessage,
-                            // "kind"=OPERATIONAL + the journey impact is enough for the
-                            // client to fully regenerate this (fixed, non-free-text)
-                            // message in the viewer's own language.
-                            Map.of(
-                                    "kind", "OPERATIONAL",
-                                    "journeyImpact", incident.getJourneyImpact().name()
-                            )
-                    );
-                }
+            if (!detailed.isEmpty()) {
+                notificationsService.sendNotificationToUsers(
+                        List.copyOf(detailed),
+                        resolvedBy,
+                        NotificationType.INFO,
+                        NotificationCategory.INCIDENT_REPORTED,
+                        "Incident resolved",
+                        incident.getDescription(),
+                        Map.of("kind", "RESOLVED_DETAILED")
+                );
             }
 
+            Set<Long> operational = new HashSet<>(audience.operational());
+            operational.removeAll(detailed);
+            operational.remove(resolvedBy);
+
+            if (!operational.isEmpty()) {
+                notificationsService.sendNotificationToUsers(
+                        List.copyOf(operational),
+                        resolvedBy,
+                        NotificationType.INFO,
+                        NotificationCategory.INCIDENT_REPORTED,
+                        "Incident resolved",
+                        "The incident affecting the bus journey has been resolved.",
+                        Map.of("kind", "RESOLVED_OPERATIONAL")
+                );
+            }
+        });
+    }
+
+    /**
+     * A change in journey impact (e.g. delayed -> stopped, or back to
+     * normal) is sent as a fixed, type-agnostic message, so it is safe for
+     * every recipient, including bus parents with no child involved. Those
+     * parents are only included when the journey was or now is affected.
+     */
+    private void sendImpactChangedNotifications(
+            Incident incident,
+            JourneyImpact previousImpact,
+            Long changedBy
+    ) {
+        notifyOrFail("Incident was not updated", () -> {
+            // Bus parents with no child involved only hear about it when the
+            // journey was, or now is, affected.
+            IncidentAudience audience = audienceFor(
+                    incident,
+                    previousImpact != JourneyImpact.NONE
+                            || incident.getJourneyImpact() != JourneyImpact.NONE
+            );
+
+            Set<Long> recipients = new HashSet<>(audience.detailed());
+            recipients.addAll(audience.operational());
+            if (incident.getCreatedBy() != null) {
+                recipients.add(incident.getCreatedBy());
+            }
+            recipients.remove(changedBy);
+
+            if (recipients.isEmpty()) {
+                return;
+            }
+
+            String message = switch (incident.getJourneyImpact()) {
+                case STOPPED ->
+                        "Update: the bus journey has been stopped due to an active incident.";
+                case DELAYED ->
+                        "Update: the bus journey is delayed due to an active incident.";
+                case NONE ->
+                        "Update: the incident is no longer affecting the bus journey.";
+            };
+
+            notificationsService.sendNotificationToUsers(
+                    List.copyOf(recipients),
+                    changedBy,
+                    notificationTypeFor(incident),
+                    NotificationCategory.INCIDENT_REPORTED,
+                    "Incident update",
+                    message,
+                    Map.of(
+                            "kind", "IMPACT_CHANGED",
+                            "journeyImpact", incident.getJourneyImpact().name()
+                    )
+            );
+        });
+    }
+
+    /**
+     * detailed: admins, parents of involved children, and, for a bus-only
+     * incident, every parent on the affected buses.
+     * operational: when specific children are involved, the other parents on
+     * the affected buses, who may only learn that the journey is affected.
+     * Left empty unless includeOperational, so the bus is not even looked up
+     * for a child-only incident that nobody else needs to hear about.
+     * The two sets never overlap.
+     */
+    private record IncidentAudience(Set<Long> detailed, Set<Long> operational) {
+    }
+
+    private IncidentAudience audienceFor(
+            Incident incident,
+            boolean includeOperational
+    ) {
+        Set<Long> adminIds = accountsService
+                .getUsersByRole(UserRole.ADMIN)
+                .stream()
+                .map(User::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Set<Long> detailed = new HashSet<>(adminIds);
+        for (String childId : incident.getAffectedChildIds()) {
+            Child child = studentsService.getChildById(childId);
+            if (child != null && child.getParentId() != null) {
+                detailed.add(child.getParentId());
+            }
+        }
+
+        boolean childSpecific = !incident.getAffectedChildIds().isEmpty();
+        if (childSpecific && !includeOperational) {
+            return new IncidentAudience(detailed, Set.of());
+        }
+
+        Set<Long> busParents = new HashSet<>();
+        for (Long busId : incident.getAffectedBusIds()) {
+            for (Child child : studentsService.getChildrenForBus(busId)) {
+                if (child.getParentId() != null) {
+                    busParents.add(child.getParentId());
+                }
+            }
+        }
+
+        Set<Long> operational = new HashSet<>();
+        if (!childSpecific) {
+            detailed.addAll(busParents);
+        } else {
+            operational.addAll(busParents);
+            operational.removeAll(detailed);
+        }
+
+        return new IncidentAudience(detailed, operational);
+    }
+
+    /**
+     * Thrown as IllegalArgumentException (not IllegalStateException) so it
+     * maps to HTTP 400 in IncidentExceptionHandler — the admin frontend's
+     * error interceptor only surfaces the real server-provided message for
+     * 400s; 500s are shown generically. The surrounding transaction rolls
+     * back, so the change and its notifications succeed or fail together.
+     */
+    private void notifyOrFail(String failurePrefix, Runnable send) {
+        try {
+            send.run();
         } catch (Exception e) {
-            /*
-             * Thrown as IllegalArgumentException (not IllegalStateException)
-             * so it maps to HTTP 400 in IncidentExceptionHandler — the
-             * admin frontend's error interceptor only surfaces the real
-             * server-provided message for 400s; 500s are shown generically.
-             */
             throw new IllegalArgumentException(
-                    "Incident was not reported: failed to notify recipients ("
+                    failurePrefix + ": failed to notify recipients ("
                             + e.getMessage() + ")",
                     e
             );
