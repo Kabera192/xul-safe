@@ -18,7 +18,7 @@ public interface IncidentService {
 
     Incident createIncident(Jwt jwt, CreateIncidentRequest request);
 
-    Incident getIncidentById(Long incidentId);
+    Incident getIncidentById(Long incidentId, Jwt jwt);
 
     List<Incident> getAllIncidents(Jwt jwt);
 

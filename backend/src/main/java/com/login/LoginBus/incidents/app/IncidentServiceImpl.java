@@ -160,14 +160,33 @@ private final IncidentAttachmentStorage attachmentStorage;
 
     @Override
     @Transactional(readOnly = true)
-    public Incident getIncidentById(Long incidentId) {
-        return incidentRepository.findById(incidentId)
-                .map(IncidentJpaEntity::toDomain)
+    public Incident getIncidentById(Long incidentId, Jwt jwt) {
+        Long userId = getAuthenticatedUserId(jwt);
+        User user = accountsService.getUserById(userId);
+
+        IncidentJpaEntity entity = incidentRepository.findById(incidentId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Incident not found with ID: " + incidentId
                         )
                 );
+
+        /*
+         * The full record can hold private details about a child, so only
+         * admins and the drivers/conductors it concerns may read it. Parents
+         * get their own redacted view from getParentIncidents().
+         */
+        boolean allowed = user != null
+                && (user.getRole() == UserRole.ADMIN
+                        || (isTransportUser(user)
+                                && isIncidentVisibleToTransportUser(entity, userId)));
+
+        if (!allowed) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "You do not have access to this incident");
+        }
+
+        return entity.toDomain();
     }
 
     @Override
@@ -799,6 +818,34 @@ private String sanitizedOperationalDescription(
 
 
 
+/**
+ * Same relationship rules as getMyIncidents(): the user reported it, or it
+ * concerns their assigned bus or one of that bus's children.
+ */
+private boolean isIncidentVisibleToTransportUser(
+        IncidentJpaEntity incident,
+        Long userId
+) {
+    Bus assignedBus = transportService.getAssignedBusForUser(userId);
+    Long assignedBusId = assignedBus != null ? assignedBus.getId() : null;
+
+    Set<String> assignedChildIds =
+            assignedBusId == null
+                    ? new HashSet<>()
+                    : studentsService.getChildrenForBus(assignedBusId)
+                            .stream()
+                            .map(Child::getId)
+                            .filter(Objects::nonNull)
+                            .collect(Collectors.toSet());
+
+    return isIncidentRelatedToTransportUser(
+            incident,
+            userId,
+            assignedBusId,
+            assignedChildIds
+    );
+}
+
 private void validateTransportUserCreatedIncident(
         Long userId,
         IncidentJpaEntity incident
@@ -894,30 +941,7 @@ private void validateTransportUserCreatedIncident(
      * them under the same relationship rules used by getMyIncidents().
      */
     if (isTransportUser(user)) {
-        Bus assignedBus =
-                transportService.getAssignedBusForUser(userId);
-
-        Long assignedBusId =
-                assignedBus != null
-                        ? assignedBus.getId()
-                        : null;
-
-        Set<String> assignedChildIds =
-                assignedBusId == null
-                        ? new HashSet<>()
-                        : studentsService
-                                .getChildrenForBus(assignedBusId)
-                                .stream()
-                                .map(Child::getId)
-                                .filter(Objects::nonNull)
-                                .collect(Collectors.toSet());
-
-        if (isIncidentRelatedToTransportUser(
-                entity,
-                userId,
-                assignedBusId,
-                assignedChildIds
-        )) {
+        if (isIncidentVisibleToTransportUser(entity, userId)) {
             return;
         }
 
