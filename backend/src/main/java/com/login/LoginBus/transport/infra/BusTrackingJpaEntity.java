@@ -74,6 +74,13 @@ public class BusTrackingJpaEntity {
     @JsonProperty("updatedAt")
     private Long updatedAt;
 
+    /**
+     * When the driver properly ended this journey. Stays null for a journey
+     * that was abandoned and closed automatically when the next one started.
+     */
+    @Column(name = "ended_at")
+    private Long endedAt;
+
     @PrePersist
     protected void onCreate() {
         createdAt = System.currentTimeMillis();
@@ -257,5 +264,13 @@ public class BusTrackingJpaEntity {
 
     public Long getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Long getEndedAt() {
+        return endedAt;
+    }
+
+    public void setEndedAt(Long endedAt) {
+        this.endedAt = endedAt;
     }
 }

@@ -19,6 +19,10 @@ class AttendanceRecordModel {
   /// True when the parent has marked this child absent for this session today.
   final bool isAbsent;
 
+  /// False when the child joined the bus after this session's journey ended,
+  /// so there is no attendance to take for it.
+  final bool attendanceRequired;
+
   const AttendanceRecordModel({
     required this.childId,
     required this.childName,
@@ -31,6 +35,7 @@ class AttendanceRecordModel {
     required this.droppedOff,
     this.droppedOffAt,
     this.isAbsent = false,
+    this.attendanceRequired = true,
   });
 
   factory AttendanceRecordModel.fromJson(Map<String, dynamic> json) {
@@ -46,6 +51,7 @@ class AttendanceRecordModel {
       droppedOff: json['droppedOff'] == true,
       droppedOffAt: _toNullableInt(json['droppedOffAt']),
       isAbsent: json['isAbsent'] == true,
+      attendanceRequired: json['attendanceRequired'] != false,
     );
   }
 
@@ -68,6 +74,7 @@ class AttendanceRecordModel {
       droppedOff: droppedOff ?? this.droppedOff,
       droppedOffAt: droppedOffAt ?? this.droppedOffAt,
       isAbsent: isAbsent ?? this.isAbsent,
+      attendanceRequired: attendanceRequired,
     );
   }
 

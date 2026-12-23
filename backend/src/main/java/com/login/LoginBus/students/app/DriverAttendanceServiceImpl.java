@@ -18,6 +18,7 @@ import com.login.LoginBus.students.infra.ChildRepository;
 import com.login.LoginBus.transport.infra.BusJpaEntity;
 import com.login.LoginBus.transport.infra.BusRepository;
 import com.login.LoginBus.transport.infra.BusStopRepository;
+import com.login.LoginBus.transport.infra.BusTrackingRepository;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,7 @@ public class DriverAttendanceServiceImpl implements DriverAttendanceService {
     private final AbsenceRepository absenceRepository;
     private final NotificationsPublicService notificationsPublicService;
     private final BusStopRepository busStopRepository;
+    private final BusTrackingRepository busTrackingRepository;
 
     public DriverAttendanceServiceImpl(ConductorRepository conductorRepository,
                                         BusRepository busRepository,
@@ -47,7 +49,8 @@ public class DriverAttendanceServiceImpl implements DriverAttendanceService {
                                         AttendanceRepository attendanceRepository,
                                         AbsenceRepository absenceRepository,
                                         NotificationsPublicService notificationsPublicService,
-                                        BusStopRepository busStopRepository) {
+                                        BusStopRepository busStopRepository,
+                                        BusTrackingRepository busTrackingRepository) {
         this.conductorRepository = conductorRepository;
         this.busRepository = busRepository;
         this.childRepository = childRepository;
@@ -55,6 +58,7 @@ public class DriverAttendanceServiceImpl implements DriverAttendanceService {
         this.absenceRepository = absenceRepository;
         this.notificationsPublicService = notificationsPublicService;
         this.busStopRepository = busStopRepository;
+        this.busTrackingRepository = busTrackingRepository;
     }
 
     @Override
@@ -77,8 +81,17 @@ public class DriverAttendanceServiceImpl implements DriverAttendanceService {
                         .stream()
                         .collect(Collectors.toMap(AttendanceJpaEntity::getChildId, r -> r));
 
+        boolean morningCompleted = sess == AttendanceSession.MORNING
+                && date.equals(LocalDate.now())
+                && busTrackingRepository.isMorningJourneyCompletedToday(bus.getId());
+
         return busChildren.stream()
-                .map(child -> toDto(child, sess, recordMap.get(child.getId())))
+                .map(child -> {
+                    AttendanceJpaEntity record = recordMap.get(child.getId());
+                    AttendanceWithChildDto dto = toDto(child, sess, record);
+                    dto.setAttendanceRequired(record != null || !morningCompleted);
+                    return dto;
+                })
                 .toList();
     }
 
