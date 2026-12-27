@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { JourneyService } from '../../services/journey.service';
 import { AttendanceMark } from '../../models';
 import { catchError, finalize, timeout, of } from 'rxjs';
+import { buildAttendanceReport } from './attendance-report';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
 
 type AttendanceSortColumn = 'name' | 'bus';
@@ -233,105 +234,48 @@ export class TripAttendance implements OnInit {
   }
 
   downloadReport(): void {
-    this.printPdf(this.sortedRows, `Attendance — ${this.periodLabel}`);
+    this.printPdf(this.sortedRows, 'Weekly attendance report', `Attendance — ${this.periodLabel}`);
   }
 
   downloadRowReport(row: AttendanceRow): void {
-    this.printPdf([row], `${row.name} — Attendance — ${this.periodLabel}`);
+    this.printPdf([row], row.name, `${row.name} — Attendance — ${this.periodLabel}`);
   }
 
-  private printPdf(rows: AttendanceRow[], title: string): void {
-    const days = this.days;
+  private printPdf(rows: AttendanceRow[], heading: string, documentTitle: string): void {
+    const html = buildAttendanceReport({
+      documentTitle,
+      heading,
+      periodLabel: this.periodLabel,
+      logoUrl: new URL('logo.png', document.baseURI).href,
+      dayLabels: this.days.map(day => day.label),
+      rows: rows.map(row => ({
+        no: row.no,
+        name: row.name,
+        bus: row.bus,
+        days: this.days.map(day => row[day.key]),
+      })),
+    });
 
-    const badge = (mark: AttendanceMark | undefined) => {
-      if (mark === 'present') {
-        return '<span style="display:inline-block;background:#D1FAE5;color:#065F46;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;white-space:nowrap;">✓ Present</span>';
-      }
-      if (mark === 'pending') {
-        return '<span style="display:inline-block;background:#F3F4F6;color:#6B7280;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;white-space:nowrap;">• Upcoming</span>';
-      }
-      return '<span style="display:inline-block;background:#FEE2E2;color:#991B1B;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;white-space:nowrap;">✗ Absent</span>';
-    };
-
-    const tableRows = rows.map(row => `
-      <tr>
-        <td class="no">${row.no}</td>
-        <td>${row.name}</td>
-        <td>${row.bus}</td>
-        ${days.map(d => {
-          const marks = row[d.key];
-          return `<td>
-            <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span style="font-size:9px;color:#9CA3AF;width:16px;">AM</span>${badge(marks[0])}
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span style="font-size:9px;color:#9CA3AF;width:16px;">PM</span>${badge(marks[1])}
-              </div>
-            </div>
-          </td>`;
-        }).join('')}
-      </tr>`).join('');
-
-    const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>${title}</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #111827; padding: 24px; }
-    h1 { font-size: 16px; font-weight: 700; margin-bottom: 4px; color: #111827; }
-    .subtitle { font-size: 11px; color: #6B7280; margin-bottom: 20px; }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    thead tr { background: #F5F7FF; }
-    th { padding: 8px 10px; text-align: left; font-size: 10px; text-transform: uppercase;
-         letter-spacing: 0.05em; color: #1A56DB; border-bottom: 2px solid #E5E7EB; }
-    th:first-child { width: 40px; }
-    th:nth-child(2) { width: 140px; }
-    th:nth-child(3) { width: 80px; }
-    td { padding: 8px 10px; border-bottom: 1px solid #E5E7EB; vertical-align: middle; }
-    tr:last-child td { border-bottom: none; }
-    tr:nth-child(even) { background: #F9FAFB; }
-    .no { color: #1A56DB; font-weight: 600; }
-    .legend { margin: 10px 0 16px; display: flex; gap: 20px; font-size: 10px; color: #6B7280; align-items: center; }
-    @media print {
-      body { padding: 16px; }
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-  </style>
-</head>
-<body>
-  <h1>${title}</h1>
-  <p class="subtitle">Generated ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
-  <div class="legend">
-    <span style="display:inline-block;background:#D1FAE5;color:#065F46;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;">✓ Present</span>
-    <span style="display:inline-block;background:#FEE2E2;color:#991B1B;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;">✗ Absent</span>
-    <span style="display:inline-block;background:#F3F4F6;color:#6B7280;font-weight:700;font-size:10px;padding:2px 8px;border-radius:4px;">• Upcoming</span>
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Student name</th>
-        <th>Bus</th>
-        ${days.map(d => `<th>${d.label}</th>`).join('')}
-      </tr>
-    </thead>
-    <tbody>${tableRows}</tbody>
-  </table>
-</body>
-</html>`;
-
-    const win = window.open('', '_blank', 'width=1000,height=650');
+    const win = window.open('', '_blank', 'width=1100,height=750');
     if (!win) return;
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    setTimeout(() => {
+
+    // Print once the logo and font are in, but never wait on a slow network for long.
+    let printed = false;
+    const print = () => {
+      if (printed || win.closed) return;
+      printed = true;
+      win.focus();
       win.print();
       win.close();
-    }, 300);
+    };
+    win.document.write(html);
+    win.document.close();
+    // Writing the document clears the window's listeners, so this has to come after it.
+    if (win.document.readyState === 'complete') {
+      setTimeout(print, 100);
+    } else {
+      win.addEventListener('load', () => setTimeout(print, 100));
+    }
+    setTimeout(print, 4000);
   }
 }
