@@ -5,13 +5,14 @@ import { AbsenceService } from '../../services/absence.service';
 import { Absence, AbsenceStatus } from '../../models';
 import { catchError, finalize, timeout, of } from 'rxjs';
 import { applySort, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 type AbsenceSortColumn = 'student' | 'absenceType' | 'startDate' | 'endDate' | 'status';
 
 @Component({
   selector: 'app-absences',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SearchBar],
   templateUrl: './absences.html',
   styleUrl: './absences.scss',
 })

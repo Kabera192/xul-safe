@@ -6,6 +6,7 @@ import { StudentService } from '../../services/student.service';
 import { ChildDetail } from '../../models';
 import { catchError, finalize, of, timeout } from 'rxjs';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 type StudentSortColumn = 'name' | 'bus' | 'stop' | 'location';
 
@@ -21,7 +22,7 @@ interface StudentViewModel {
 @Component({
   selector: 'app-students',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, SearchBar],
   templateUrl: './students.html',
   styleUrl: './students.scss',
 })

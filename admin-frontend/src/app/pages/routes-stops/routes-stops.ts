@@ -10,6 +10,7 @@ import { catchError, of, finalize, timeout, forkJoin, Subject, debounceTime, dis
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
 import { MapPickerComponent } from '../../shared/map-picker/map-picker.component';
 import { GeocodingService, PlaceSuggestion } from '../../shared/geocoding.service';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 interface StopViewModel {
   id: string;
@@ -23,7 +24,7 @@ type StopSortColumn = 'name' | 'location';
 @Component({
   selector: 'app-routes-stops',
   standalone: true,
-  imports: [CommonModule, FormsModule, MapPickerComponent],
+  imports: [CommonModule, FormsModule, MapPickerComponent, SearchBar],
   templateUrl: './routes-stops.html',
   styleUrl: './routes-stops.scss',
 })
@@ -220,9 +221,10 @@ export class RoutesStops implements OnInit, OnDestroy {
     if (!this.searchTerm.trim()) {
       return this.routes;
     }
-    const term = this.searchTerm.toLowerCase();
+    const term = this.searchTerm.trim().toLowerCase();
     return this.routes.filter(route =>
       route.name.toLowerCase().includes(term) ||
+      route.description?.toLowerCase().includes(term) ||
       route.startLocation?.toLowerCase().includes(term) ||
       route.endLocation?.toLowerCase().includes(term)
     );

@@ -8,6 +8,7 @@ import { UserService } from '../../services/user.service';
 import { ChildDetail, RouteRequest } from '../../models';
 import { catchError, finalize, forkJoin, of, timeout } from 'rxjs';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 type RequestSortColumn = 'parentName' | 'childName' | 'date' | 'address' | 'description' | 'status';
 
@@ -26,7 +27,7 @@ interface BusStopRequestRow {
 @Component({
   selector: 'app-user-requests',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, SearchBar],
   templateUrl: './user-requests.html',
   styleUrl: './user-requests.scss',
 })

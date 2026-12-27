@@ -88,27 +88,6 @@
   color: #DC2626;
 }
 
-.search {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.45rem 0.75rem;
-  background-color: #F5F7FA;
-  border-radius: 8px;
-  color: #9CA3AF;
-
-  input {
-    border: none;
-    background: transparent;
-    font-size: 0.875rem;
-    width: 160px;
-  }
-
-  input:focus {
-    outline: none;
-  }
-}
-
 .filter-btn {
   border: 1px solid #E5E7EB;
   background-color: #ffffff;

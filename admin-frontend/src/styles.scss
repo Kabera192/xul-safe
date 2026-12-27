@@ -163,18 +163,6 @@ html.dark-theme {
     }
   }
 
-  .search-box {
-    background-color: #273449 !important;
-
-    svg { color: #94A3B8 !important; }
-
-    input {
-      color: #E2E8F0 !important;
-
-      &::placeholder { color: #64748B !important; }
-    }
-  }
-
   .notification-dropdown {
     background-color: #1E293B !important;
     border-color: #334155 !important;
@@ -438,18 +426,6 @@ html.dark-theme {
       background-color: #3B82F6 !important;
       border-color: #3B82F6 !important;
       color: #ffffff !important;
-    }
-  }
-
-  .search {
-    background-color: #273449 !important;
-
-    svg { color: #94A3B8 !important; }
-
-    input {
-      color: #E2E8F0 !important;
-
-      &::placeholder { color: #64748B !important; }
     }
   }
 
@@ -758,4 +734,18 @@ html.dark-theme {
     border-color: #334155 !important;
     color: #E2E8F0 !important;
   }
+}
+
+// ── Shared search bar placement ──────────────────────────────
+// In a page's toolbar row it takes a fixed width and the toolbar's height.
+.tab-actions app-search-bar,
+.filters-card app-search-bar {
+  --search-height: 38px;
+  width: 280px;
+  max-width: 100%;
+}
+
+// Filters beside it match its height so the row lines up.
+.tab-actions .filter-select {
+  height: 38px;
 }

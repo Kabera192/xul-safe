@@ -33,11 +33,7 @@
 
   <!-- Search -->
   <div class="page-card search-card">
-    <input
-      type="text"
-      placeholder="Search notifications..."
-      [(ngModel)]="searchTerm"
-    />
+    <app-search-bar [(value)]="searchTerm" placeholder="Search notifications" />
   </div>
 
   <!-- List -->

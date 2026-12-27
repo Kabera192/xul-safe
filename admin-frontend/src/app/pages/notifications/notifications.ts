@@ -5,6 +5,7 @@ import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { NotificationWithStatus } from '../../models';
 import { catchError, finalize, of } from 'rxjs';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 interface NotificationRow {
   id: number;
@@ -18,7 +19,7 @@ interface NotificationRow {
 @Component({
   selector: 'app-notifications',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SearchBar],
   templateUrl: './notifications.html',
   styleUrl: './notifications.scss',
 })

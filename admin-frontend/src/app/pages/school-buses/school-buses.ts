@@ -7,6 +7,7 @@ import { ConductorService } from '../../services/conductor.service';
 import { Bus, Conductor } from '../../models';
 import { catchError, finalize, forkJoin, of, timeout } from 'rxjs';
 import { applySort, initialSortState, SortState, sortIndicator, toggleSort } from '../../shared/table-sort';
+import { SearchBar } from '../../shared/search-bar/search-bar';
 
 type BusSortColumn = 'id' | 'plate' | 'model' | 'capacity' | 'status' | 'conductorName' | 'createdAt';
 
@@ -25,7 +26,7 @@ interface BusRow {
 @Component({
   selector: 'app-school-buses',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, SearchBar],
   templateUrl: './school-buses.html',
   styleUrl: './school-buses.scss',
 })
