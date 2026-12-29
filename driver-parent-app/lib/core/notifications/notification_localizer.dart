@@ -187,6 +187,30 @@ LocalizedNotification localizeNotification(
         if (body == null) return fallback;
         return LocalizedNotification(l10n.notifJourneyAffectedTitle, body);
       }
+      if (kind == 'IMPACT_CHANGED') {
+        final body = switch (p['journeyImpact']) {
+          'STOPPED' => l10n.notifJourneyStoppedBody,
+          'DELAYED' => l10n.notifJourneyDelayedBody,
+          'NONE' => l10n.notifJourneyNoLongerAffectedBody,
+          _ => null,
+        };
+        if (body == null) return fallback;
+        return LocalizedNotification(l10n.notifIncidentUpdateTitle, body);
+      }
+      if (kind == 'RESOLVED_OPERATIONAL') {
+        return LocalizedNotification(
+          l10n.notifIncidentResolvedTitle,
+          l10n.notifIncidentResolvedBody,
+        );
+      }
+      if (kind == 'RESOLVED_DETAILED') {
+        // Like DETAILED: the body is the original description, so the
+        // reader can tell which incident is over.
+        return LocalizedNotification(
+          l10n.notifIncidentResolvedTitle,
+          notification.message,
+        );
+      }
       if (kind == 'DETAILED') {
         // The body is the reporter's own free-text description — not
         // something to translate, only the title is localized.

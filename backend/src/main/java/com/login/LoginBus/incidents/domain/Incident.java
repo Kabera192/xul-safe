@@ -14,6 +14,7 @@ public class Incident {
     private String description;
     private IncidentStatus status;
     private JourneyImpact journeyImpact;
+    private boolean journeyWasAffected;
 
     private Long createdBy;
     private Long createdAt;
@@ -115,7 +116,21 @@ public class Incident {
     }
 
     public void setJourneyImpact(JourneyImpact journeyImpact) {
+        // Keep the impact being replaced in the history first.
+        if (isJourneyWasAffected()) {
+            this.journeyWasAffected = true;
+        }
         this.journeyImpact = journeyImpact;
+    }
+
+    /** Whether the incident has ever delayed or stopped the journey (bus parents were told). */
+    public boolean isJourneyWasAffected() {
+        return journeyWasAffected
+                || (journeyImpact != null && journeyImpact != JourneyImpact.NONE);
+    }
+
+    public void setJourneyWasAffected(boolean journeyWasAffected) {
+        this.journeyWasAffected = journeyWasAffected;
     }
 
     public Long getCreatedBy() {

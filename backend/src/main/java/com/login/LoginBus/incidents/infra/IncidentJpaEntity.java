@@ -37,6 +37,15 @@ public class IncidentJpaEntity {
     @Column(name = "journey_impact", nullable = false)
     private JourneyImpact journeyImpact;
 
+    /*
+     * Set once the incident has delayed or stopped the journey, and never
+     * cleared: bus parents were told about it then, so they must also hear
+     * when it is resolved, even if the impact went back to NONE first.
+     * Nullable so the column can be added to existing rows.
+     */
+    @Column(name = "journey_was_affected")
+    private Boolean journeyWasAffected;
+
     @Column(name = "created_by", nullable = false)
     private Long createdBy;
 
@@ -88,7 +97,7 @@ public class IncidentJpaEntity {
     }
 
     public Incident toDomain() {
-        return new Incident(
+        Incident incident = new Incident(
                 this.id,
                 this.type,
                 this.description,
@@ -102,6 +111,8 @@ public class IncidentJpaEntity {
                 this.affectedChildIds,
                 this.relatedTrackingIds
         );
+        incident.setJourneyWasAffected(isJourneyWasAffected());
+        return incident;
     }
 
     public static IncidentJpaEntity fromDomain(Incident incident) {
@@ -119,6 +130,9 @@ public class IncidentJpaEntity {
         entity.setAffectedBusIds(incident.getAffectedBusIds());
         entity.setAffectedChildIds(incident.getAffectedChildIds());
         entity.setRelatedTrackingIds(incident.getRelatedTrackingIds());
+        if (incident.isJourneyWasAffected()) {
+            entity.journeyWasAffected = true;
+        }
 
         return entity;
     }
@@ -160,7 +174,25 @@ public class IncidentJpaEntity {
     }
 
     public void setJourneyImpact(JourneyImpact journeyImpact) {
+        // Record the impact being replaced first: a row stored before the
+        // flag existed has it NULL, and its only history is its current
+        // impact, which this setter is about to overwrite.
+        if (isJourneyWasAffected()) {
+            this.journeyWasAffected = true;
+        }
         this.journeyImpact = journeyImpact;
+        if (journeyImpact != null && journeyImpact != JourneyImpact.NONE) {
+            this.journeyWasAffected = true;
+        }
+    }
+
+    /**
+     * Whether the incident has ever delayed or stopped the journey. Rows from
+     * before the flag existed fall back to their current impact.
+     */
+    public boolean isJourneyWasAffected() {
+        return Boolean.TRUE.equals(journeyWasAffected)
+                || (journeyImpact != null && journeyImpact != JourneyImpact.NONE);
     }
 
     public Long getCreatedBy() {

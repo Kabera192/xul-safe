@@ -346,6 +346,10 @@ class AppLocalizations {
   String get notifJourneyStoppedBody => _t({'en': 'The bus journey has been stopped due to an active incident.', 'fr': 'Le trajet du bus a été arrêté à cause d\'un incident en cours.', 'rw': 'Urugendo rwa bisi rwahagaritswe kubera ikibazo kiriho.'});
   String get notifJourneyDelayedBody => _t({'en': 'The bus journey is delayed due to an active incident.', 'fr': 'Le trajet du bus est retardé à cause d\'un incident en cours.', 'rw': 'Urugendo rwa bisi rwatinze kubera ikibazo kiriho.'});
   String get notifIncidentReportedDefaultBody => _t({'en': 'An incident has been reported.', 'fr': 'Un incident a été signalé.', 'rw': 'Hari ikibazo cyatanzwe.'});
+  String get notifIncidentResolvedTitle => _t({'en': 'Incident resolved', 'fr': 'Incident résolu', 'rw': 'Ikibazo cyakemutse'});
+  String get notifIncidentResolvedBody => _t({'en': 'The incident affecting the bus journey has been resolved.', 'fr': 'L\'incident qui affectait le trajet du bus a été résolu.', 'rw': 'Ikibazo cyari cyagize ingaruka ku rugendo rwa bisi cyakemutse.'});
+  String get notifIncidentUpdateTitle => _t({'en': 'Incident update', 'fr': 'Mise à jour de l\'incident', 'rw': 'Amakuru mashya ku kibazo'});
+  String get notifJourneyNoLongerAffectedBody => _t({'en': 'The incident is no longer affecting the bus journey.', 'fr': 'L\'incident n\'affecte plus le trajet du bus.', 'rw': 'Ikibazo ntikikigira ingaruka ku rugendo rwa bisi.'});
   String get notifNewParentRegisteredTitle => _t({'en': 'New parent registered', 'fr': 'Nouveau parent enregistré', 'rw': 'Umubyeyi mushya yiyandikishije'});
   String notifNewParentRegisteredBody(String firstName, String lastName) => _t({'en': '$firstName $lastName verified their account and joined as a parent.', 'fr': '$firstName $lastName a vérifié son compte et a rejoint en tant que parent.', 'rw': '$firstName $lastName yemeje konti ye kandi yinjiye nk\'umubyeyi.'});
   String get notifNewStudentAddedTitle => _t({'en': 'New student added', 'fr': 'Nouvel élève ajouté', 'rw': 'Umwana mushya yongewe'});
