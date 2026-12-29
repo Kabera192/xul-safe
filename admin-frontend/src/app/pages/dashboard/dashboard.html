@@ -37,8 +37,9 @@
         </svg>
       </div>
       <div class="overview-content">
-        <span class="overview-value">{{ todayTrips.scheduled ?? 'N/A' }}</span>
+        <span class="overview-value">{{ todayTrips.scheduled?.total ?? 'N/A' }}</span>
         <span class="overview-label">Scheduled Bus Journeys</span>
+        <span class="overview-split" *ngIf="todayTrips.scheduled as trips">{{ trips.morning }} morning · {{ trips.afternoon }} afternoon</span>
       </div>
       <div class="overview-indicator"></div>
     </div>
@@ -51,8 +52,9 @@
         </svg>
       </div>
       <div class="overview-content">
-        <span class="overview-value">{{ todayTrips.inProgress ?? 'N/A' }}</span>
+        <span class="overview-value">{{ todayTrips.inProgress?.total ?? 'N/A' }}</span>
         <span class="overview-label">Bus Journeys In Progress</span>
+        <span class="overview-split" *ngIf="todayTrips.inProgress as trips">{{ trips.morning }} morning · {{ trips.afternoon }} afternoon</span>
       </div>
       <div class="overview-indicator pulse"></div>
     </div>
@@ -65,8 +67,9 @@
         </svg>
       </div>
       <div class="overview-content">
-        <span class="overview-value">{{ todayTrips.completed ?? 'N/A' }}</span>
+        <span class="overview-value">{{ todayTrips.completed?.total ?? 'N/A' }}</span>
         <span class="overview-label">Completed Bus Journeys</span>
+        <span class="overview-split" *ngIf="todayTrips.completed as trips">{{ trips.morning }} morning · {{ trips.afternoon }} afternoon</span>
       </div>
       <div class="overview-indicator"></div>
     </div>
@@ -119,9 +122,12 @@
               <td>{{ row.present != null ? (row.present + ' students') : 'N/A' }}</td>
               <td>{{ row.absent != null ? (row.absent + ' students') : 'N/A' }}</td>
               <td>
-                <span class="status-badge" [class.completed]="row.status === 'Completed'" [class.in-progress]="row.status === 'In Progress'">
-                  {{ row.status }}
-                </span>
+                <div class="trip-status" *ngFor="let trip of row.trips">
+                  <span>{{ trip.label }}</span>
+                  <span class="status-badge" [class.completed]="trip.status === 'Completed'" [class.in-progress]="trip.status === 'In Progress'">
+                    {{ trip.status }}
+                  </span>
+                </div>
               </td>
             </tr>
             <tr *ngIf="!statsLoading && busAttendance.length === 0">

@@ -122,7 +122,8 @@ export class StudentDetailsPage implements OnInit {
   }
 
   private combineMarks(marks: AttendanceMark[]): DayStatus {
-    if (marks.length === 0 || marks.includes('pending')) {
+    // Today can mix a finished morning with an afternoon still to come.
+    if (marks.length === 0 || (marks.includes('pending') && !marks.includes('present'))) {
       return 'pending';
     }
     return marks.includes('present') ? 'present' : 'absent';

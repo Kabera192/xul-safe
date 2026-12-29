@@ -49,5 +49,8 @@ export interface BusAttendanceToday {
   /** Null until the trip starts — no one could truthfully be marked present/absent yet. */
   present: number | null;
   absent: number | null;
+  /** Whichever of today's trips was latest. */
   tripStatus: TodayTripStatus;
+  morningStatus: TodayTripStatus;
+  afternoonStatus: TodayTripStatus;
 }
