@@ -174,6 +174,11 @@ export class Dashboard implements OnInit {
     });
   }
 
+  /** Every section that failed to load, notifications included, for the error banner. */
+  get missingSections(): string[] {
+    return this.notificationsFailed ? [...this.failedSections, 'notifications'] : this.failedSections;
+  }
+
   hasFailed(section: string): boolean {
     return this.failedSections.includes(section);
   }
@@ -219,9 +224,14 @@ export class Dashboard implements OnInit {
     });
   }
 
+  /** Reloads only what failed, so data that loaded fine doesn't flicker. */
   retry(): void {
-    this.loadDashboardData();
-    this.loadNotifications();
+    if (this.failedSections.length > 0) {
+      this.loadDashboardData();
+    }
+    if (this.notificationsFailed) {
+      this.loadNotifications();
+    }
   }
 
   private mapNotificationToViewModel(notification: Notification): NotificationViewModel {
