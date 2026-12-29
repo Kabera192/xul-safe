@@ -27,6 +27,9 @@ public class LoginBusApplication {
         System.setProperty("MAIL_PASSWORD", dotenv.get("MAIL_PASSWORD", ""));
         System.setProperty("MAIL_FROM", dotenv.get("MAIL_FROM", ""));
 
+        // Sample buses, drivers and stops for local development only.
+        System.setProperty("SAMPLE_DATA_ENABLED", dotenv.get("SAMPLE_DATA_ENABLED", "false"));
+
 		SpringApplication.run(LoginBusApplication.class, args);
 	}
 

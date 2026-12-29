@@ -10,6 +10,7 @@ import com.login.LoginBus.transport.infra.BusStopJpaEntity;
 import com.login.LoginBus.transport.infra.BusStopRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
@@ -18,8 +19,12 @@ import java.util.List;
 /**
  * DataInitializer creates sample data on startup if none exists.
  * Uses the new modular architecture repositories.
+ *
+ * Off by default so fake records never reach a real database. Set
+ * SAMPLE_DATA_ENABLED=true in .env to turn it on for local development.
  */
 @Component
+@ConditionalOnProperty(name = "app.sample-data.enabled", havingValue = "true")
 public class DataInitializer implements CommandLineRunner {
 
     @Autowired
