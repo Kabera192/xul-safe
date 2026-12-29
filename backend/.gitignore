@@ -33,5 +33,8 @@ build/
 .vscode/
 .env
 
-### Files uploaded through the app (child photos, incident evidence) ###
+### Files uploaded through the app ###
+# Child photos
 uploads/
+# Incident evidence (photos and audio)
+incident-storage/
