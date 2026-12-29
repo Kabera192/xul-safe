@@ -1,6 +1,9 @@
 package com.login.LoginBus.transport.app;
 
+import com.login.LoginBus.students.domain.AbsenceType;
 import com.login.LoginBus.students.domain.AttendanceSession;
+import com.login.LoginBus.students.infra.AbsenceJpaEntity;
+import com.login.LoginBus.students.infra.AbsenceRepository;
 import com.login.LoginBus.students.infra.AttendanceJpaEntity;
 import com.login.LoginBus.students.infra.AttendanceRepository;
 import com.login.LoginBus.students.infra.ChildJpaEntity;
@@ -29,6 +32,7 @@ class WeeklyAttendanceTodayTest {
     private final BusTrackingRepository trackings = mock(BusTrackingRepository.class);
     private final ChildRepository children = mock(ChildRepository.class);
     private final AttendanceRepository attendance = mock(AttendanceRepository.class);
+    private final AbsenceRepository absences = mock(AbsenceRepository.class);
     private TransportServiceImpl service;
 
     @BeforeEach
@@ -38,6 +42,7 @@ class WeeklyAttendanceTodayTest {
         ReflectionTestUtils.setField(service, "childRepository", children);
         ReflectionTestUtils.setField(service, "attendanceRepository", attendance);
         ReflectionTestUtils.setField(service, "busRepository", mock(BusRepository.class));
+        ReflectionTestUtils.setField(service, "absenceRepository", absences);
         childOnBus(1L);
     }
 
@@ -74,6 +79,16 @@ class WeeklyAttendanceTodayTest {
         r.setBoarded(boarded);
         r.setAbsent(absent);
         return r;
+    }
+
+    /** A parent reported the child absent today; the lookup answers only for matching types. */
+    @SuppressWarnings("unchecked")
+    private void parentReported(AbsenceType type) {
+        AbsenceJpaEntity absence = new AbsenceJpaEntity();
+        absence.setChildId("c");
+        absence.setAbsenceType(type);
+        when(absences.findActiveAbsencesForChildren(any(), any(), any())).thenAnswer(inv ->
+                ((List<AbsenceType>) inv.getArgument(2)).contains(type) ? List.of(absence) : List.of());
     }
 
     /** Marks for the first day of a "week" starting on the given date. */
@@ -118,5 +133,39 @@ class WeeklyAttendanceTodayTest {
     void otherDaysAreUnchanged() {
         assertEquals(List.of("absent", "absent"), marks(TODAY.minusDays(1)));
         assertEquals(List.of("pending", "pending"), marks(TODAY.plusDays(1)));
+    }
+
+    @Test
+    void parentReportedMorningAbsenceShowsBeforeTheTripFinishes() {
+        trips(trip(TripType.MORNING_PICKUP, BusTrackingStatus.PICKING_UP_CHILDREN));
+        parentReported(AbsenceType.MORNING);
+        assertEquals(List.of("absent", "pending"), marks(TODAY));
+        verify(absences, times(2)).findActiveAbsencesForChildren(eq(List.of("c")), eq(TODAY), any());
+    }
+
+    @Test
+    void parentReportedAfternoonAbsenceLeavesTheMorningPending() {
+        parentReported(AbsenceType.EVENING);
+        assertEquals(List.of("pending", "absent"), marks(TODAY));
+    }
+
+    @Test
+    void parentReportedMultiDayAbsenceCoversBothTrips() {
+        parentReported(AbsenceType.MULTIPLE_DAYS);
+        assertEquals(List.of("absent", "absent"), marks(TODAY));
+    }
+
+    @Test
+    void childWhoBoardedAnywayIsPresent() {
+        parentReported(AbsenceType.MULTIPLE_DAYS);
+        records(record(AttendanceSession.MORNING, true, false));
+        assertEquals(List.of("present", "absent"), marks(TODAY));
+    }
+
+    @Test
+    void weeksWithoutTodaySkipTheAbsenceLookup() {
+        marks(TODAY.minusDays(7));
+        marks(TODAY.plusDays(1));
+        verifyNoInteractions(absences);
     }
 }

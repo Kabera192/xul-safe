@@ -949,6 +949,21 @@ public class TransportServiceImpl implements TransportService, TransportPublicSe
         LocalDate today = LocalDate.now();
         List<BusTrackingJpaEntity> startedToday = tripsStartedToday();
 
+        // A parent-reported absence settles today's trip before it finishes
+        // (earlier days already count a missing record as absent). Looked up
+        // once for everyone, and only when this week includes today.
+        Set<String> reportedAbsentMorning = Set.of();
+        Set<String> reportedAbsentAfternoon = Set.of();
+        if (!today.isBefore(startDate) && !today.isAfter(endDate) && !allChildren.isEmpty()) {
+            List<String> childIds = allChildren.stream()
+                    .map(com.login.LoginBus.students.infra.ChildJpaEntity::getId)
+                    .toList();
+            reportedAbsentMorning = childIdsWithReportedAbsence(
+                    childIds, today, List.of(AbsenceType.MORNING, AbsenceType.MULTIPLE_DAYS));
+            reportedAbsentAfternoon = childIdsWithReportedAbsence(
+                    childIds, today, List.of(AbsenceType.EVENING, AbsenceType.MULTIPLE_DAYS));
+        }
+
         for (com.login.LoginBus.students.infra.ChildJpaEntity child : allChildren) {
             List<AttendanceJpaEntity> childRecords = byChild.getOrDefault(child.getId(), List.of());
 
@@ -998,8 +1013,10 @@ public class TransportServiceImpl implements TransportService, TransportPublicSe
                     boolean afternoonOpen = isToday && (busId == null
                             || !"COMPLETED".equals(tripStatusToday(startedToday, busId, TripType.AFTERNOON_DROPOFF)));
 
-                    dayMarks.add(attendanceMark(childRecords, day, AttendanceSession.MORNING, morningOpen));
-                    dayMarks.add(attendanceMark(childRecords, day, AttendanceSession.AFTERNOON, afternoonOpen));
+                    dayMarks.add(attendanceMark(childRecords, day, AttendanceSession.MORNING, morningOpen,
+                            isToday && reportedAbsentMorning.contains(child.getId())));
+                    dayMarks.add(attendanceMark(childRecords, day, AttendanceSession.AFTERNOON, afternoonOpen,
+                            isToday && reportedAbsentAfternoon.contains(child.getId())));
                 }
                 attendance.put(weekDays[i], dayMarks);
             }
@@ -1013,9 +1030,13 @@ public class TransportServiceImpl implements TransportService, TransportPublicSe
         return attendanceList;
     }
 
-    /** "present", "absent" or "pending" for one child's trip on one day. */
+    /**
+     * "present", "absent" or "pending" for one child's trip on one day.
+     * {@code reportedAbsent}: a parent reported the child absent for this trip.
+     */
     private String attendanceMark(List<AttendanceJpaEntity> childRecords, LocalDate day,
-                                  AttendanceSession session, boolean tripStillOpen) {
+                                  AttendanceSession session, boolean tripStillOpen,
+                                  boolean reportedAbsent) {
         List<AttendanceJpaEntity> records = childRecords.stream()
                 .filter(r -> r.getDate().equals(day) && r.getSession() == session)
                 .toList();
@@ -1024,6 +1045,7 @@ public class TransportServiceImpl implements TransportService, TransportPublicSe
         // independent requirements).
         if (records.stream().anyMatch(r -> r.isBoarded() || r.isDroppedOff())) return "present";
         if (records.stream().anyMatch(AttendanceJpaEntity::isAbsent)) return "absent";
+        if (reportedAbsent) return "absent";
         return tripStillOpen ? "pending" : "absent";
     }
 
