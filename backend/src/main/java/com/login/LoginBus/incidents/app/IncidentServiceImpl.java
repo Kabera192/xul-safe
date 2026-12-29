@@ -1079,6 +1079,10 @@ private void validateTransportUserCreatedIncident(
      * detailed recipients see which incident, bus parents who only got the
      * operational notice get a matching neutral message. The reporter is
      * told too when someone else (an admin) resolved it.
+     *
+     * Bus parents are included if the journey was ever affected, not just
+     * now: an incident set back to NONE before being resolved was still
+     * announced to them.
      */
     private void sendResolvedNotifications(
             Incident incident,
@@ -1087,7 +1091,7 @@ private void validateTransportUserCreatedIncident(
         notifyOrFail("Incident was not resolved", () -> {
             IncidentAudience audience = audienceFor(
                     incident,
-                    incident.getJourneyImpact() != JourneyImpact.NONE
+                    incident.isJourneyWasAffected()
             );
 
             Set<Long> detailed = new HashSet<>(audience.detailed());

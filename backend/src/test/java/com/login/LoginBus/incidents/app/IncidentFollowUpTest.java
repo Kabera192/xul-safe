@@ -135,6 +135,41 @@ class IncidentFollowUpTest {
     }
 
     @Test
+    void resolvingAfterTheJourneyWentBackToNormalStillTellsTheBusParents() {
+        // Reviewer's case: the incident delays the bus (bus parents are told),
+        // its impact goes back to NONE, then it is resolved.
+        IncidentJpaEntity incident = sickChildIncident(JourneyImpact.DELAYED);
+        incident.setAffectedBusIds(Set.of(12L));
+        stubIncident(incident);
+        service.updateIncident(50L, jwtFor(2L), impact(JourneyImpact.NONE));
+        sentTo.clear();
+        sentParams.clear();
+        sentMessages.clear();
+
+        service.resolveIncident(50L, jwtFor(2L));
+
+        assertEquals(Set.of(1L, 101L, 102L), sentTo.get("Incident resolved"));
+        int operational = sentParams.indexOf(Map.of("kind", "RESOLVED_OPERATIONAL"));
+        assertTrue(operational >= 0);
+        assertFalse(sentMessages.get(operational).contains("fever"));
+    }
+
+    @Test
+    void journeyWasAffectedSurvivesSavingAndLoading() {
+        IncidentJpaEntity incident = sickChildIncident(JourneyImpact.DELAYED);
+        incident.setJourneyImpact(JourneyImpact.NONE);
+        assertTrue(incident.toDomain().isJourneyWasAffected());
+        assertTrue(IncidentJpaEntity.fromDomain(incident.toDomain()).isJourneyWasAffected());
+
+        // A newly reported incident that delays the bus is flagged from the start.
+        var reported = sickChildIncident(JourneyImpact.NONE).toDomain();
+        reported.setJourneyImpact(JourneyImpact.STOPPED);
+        assertTrue(IncidentJpaEntity.fromDomain(reported).isJourneyWasAffected());
+
+        assertFalse(sickChildIncident(JourneyImpact.NONE).toDomain().isJourneyWasAffected());
+    }
+
+    @Test
     void adminResolvingTellsTheDriverWhoReportedIt() {
         stubIncident(sickChildIncident(JourneyImpact.NONE));
 
