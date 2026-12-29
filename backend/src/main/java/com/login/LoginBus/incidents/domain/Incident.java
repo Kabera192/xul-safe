@@ -116,6 +116,10 @@ public class Incident {
     }
 
     public void setJourneyImpact(JourneyImpact journeyImpact) {
+        // Keep the impact being replaced in the history first.
+        if (isJourneyWasAffected()) {
+            this.journeyWasAffected = true;
+        }
         this.journeyImpact = journeyImpact;
     }
 

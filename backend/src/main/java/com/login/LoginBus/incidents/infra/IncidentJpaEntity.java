@@ -174,6 +174,12 @@ public class IncidentJpaEntity {
     }
 
     public void setJourneyImpact(JourneyImpact journeyImpact) {
+        // Record the impact being replaced first: a row stored before the
+        // flag existed has it NULL, and its only history is its current
+        // impact, which this setter is about to overwrite.
+        if (isJourneyWasAffected()) {
+            this.journeyWasAffected = true;
+        }
         this.journeyImpact = journeyImpact;
         if (journeyImpact != null && journeyImpact != JourneyImpact.NONE) {
             this.journeyWasAffected = true;
