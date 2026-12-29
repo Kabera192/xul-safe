@@ -272,7 +272,11 @@ export class RoutesStops implements OnInit, OnDestroy {
     });
   }
 
-  /** After a timeout, completes if the route was stored anyway; otherwise errors. */
+  /**
+   * After a timeout, completes if the route was stored anyway. Otherwise the
+   * save is unconfirmed rather than failed: the original request may still
+   * commit after the lookup, so a retry could create a duplicate.
+   */
   private confirmRouteSaved(expected: Route, knownIds: Set<number | undefined>, editingId?: number): Observable<void> {
     return this.routeService.getAll().pipe(
       timeout(5000),
@@ -284,7 +288,7 @@ export class RoutesStops implements OnInit, OnDestroy {
           route.name === expected.name &&
           (route.description ?? '') === expected.description
         );
-        if (!saved) throw { name: 'SaveTimedOut' };
+        if (!saved) throw { name: 'SaveUnconfirmed' };
       })
     );
   }
@@ -295,11 +299,10 @@ export class RoutesStops implements OnInit, OnDestroy {
     if (error.name === 'SaveUnconfirmed') {
       return {
         title: "We couldn't confirm the save",
-        message: 'The server stopped replying, so the route may or may not be saved. Refresh the page and check the routes list before trying again.'
+        message: this.isEditMode
+          ? "The server didn't reply in time, so your changes may still be saved. Wait a moment, refresh the page and check the route before trying again."
+          : "The server didn't reply in time, so the route may still be created. Wait a moment, refresh the page and check the routes list before trying again, so it isn't added twice."
       };
-    }
-    if (error.name === 'SaveTimedOut') {
-      return { title, message: 'The server took too long to reply. Wait a moment, then try again.' };
     }
 
     const status = (error.cause as { status?: number } | undefined)?.status;
