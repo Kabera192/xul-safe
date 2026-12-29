@@ -129,99 +129,83 @@
 <div class="modal-overlay" *ngIf="showRouteModal">
   <div class="modal-backdrop" (click)="closeRouteModal()"></div>
 
-  <div class="modal-card route-modal">
-    <div class="modal-header">
-      <div class="modal-title">
-        <span class="icon route-icon">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A56DB" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polyline points="12 6 12 12 16 14"></polyline>
-          </svg>
-        </span>
-        <h3>{{ modalTitle }}</h3>
+  <form
+    class="modal-card route-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="route-modal-title"
+    (ngSubmit)="saveRoute()"
+  >
+    <div class="route-modal-header">
+      <span class="route-badge">
+        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="6" cy="19" r="3"></circle>
+          <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path>
+          <circle cx="18" cy="5" r="3"></circle>
+        </svg>
+      </span>
+      <div class="route-heading">
+        <h3 id="route-modal-title">{{ modalTitle }}</h3>
+        <p>{{ modalSubtitle }}</p>
       </div>
-      <button class="icon-close" type="button" (click)="closeRouteModal()">×</button>
+      <button class="route-close" type="button" aria-label="Close" (click)="closeRouteModal()">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
 
-    <p class="section-label">Route details</p>
-    <div class="form-grid">
-      <label class="field">
-        Route name *
-        <input type="text" placeholder="Enter route name" [(ngModel)]="routeName" />
-      </label>
+    <div class="route-modal-body">
+      <div class="route-error" role="alert" *ngIf="routeError">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="7.5" x2="12" y2="12.5"></line>
+          <line x1="12" y1="16.5" x2="12.01" y2="16.5"></line>
+        </svg>
+        <div>
+          <p class="route-error-title">{{ routeError.title }}</p>
+          <p class="route-error-text">{{ routeError.message }}</p>
+        </div>
+      </div>
 
-      <label class="field">
-        Description
-        <input type="text" placeholder="Enter route description (optional)" [(ngModel)]="routeDescription" />
-      </label>
+      <div class="route-field">
+        <label for="route-name">Route name <span class="required" aria-hidden="true">*</span></label>
+        <input
+          id="route-name"
+          name="routeName"
+          type="text"
+          placeholder="e.g. Kimironko – Remera"
+          autocomplete="off"
+          maxlength="255"
+          required
+          [(ngModel)]="routeName"
+        />
+      </div>
+
+      <div class="route-field">
+        <div class="route-field-row">
+          <label for="route-description">Description <span class="optional">Optional</span></label>
+          <span class="char-count">{{ routeDescription.length }}/255</span>
+        </div>
+        <textarea
+          id="route-description"
+          name="routeDescription"
+          rows="4"
+          maxlength="255"
+          placeholder="Areas covered, or notes for drivers and staff"
+          [(ngModel)]="routeDescription"
+        ></textarea>
+      </div>
     </div>
 
-    <p class="section-label">Route endpoints</p>
-    <div class="form-grid">
-      <label class="field">
-        Start location
-        <div class="location-input">
-          <input
-            type="text"
-            placeholder="Search a start location"
-            autocomplete="off"
-            [(ngModel)]="routeStart"
-            (ngModelChange)="onRouteStartQueryChange($event)"
-          />
-          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-        </div>
-        <div class="searching-hint" *ngIf="isSearchingRouteStart">Searching location…</div>
-        <div class="suggestion-list" *ngIf="routeStartSuggestions.length > 0">
-          <button
-            class="suggestion-item"
-            type="button"
-            *ngFor="let suggestion of routeStartSuggestions"
-            (click)="selectRouteStartSuggestion(suggestion)"
-          >
-            {{ suggestion.name }}
-          </button>
-        </div>
-      </label>
-
-      <label class="field">
-        End location
-        <div class="location-input">
-          <input
-            type="text"
-            placeholder="Search an end location"
-            autocomplete="off"
-            [(ngModel)]="routeEnd"
-            (ngModelChange)="onRouteEndQueryChange($event)"
-          />
-          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-        </div>
-        <div class="searching-hint" *ngIf="isSearchingRouteEnd">Searching location…</div>
-        <div class="suggestion-list" *ngIf="routeEndSuggestions.length > 0">
-          <button
-            class="suggestion-item"
-            type="button"
-            *ngFor="let suggestion of routeEndSuggestions"
-            (click)="selectRouteEndSuggestion(suggestion)"
-          >
-            {{ suggestion.name }}
-          </button>
-        </div>
-      </label>
-    </div>
-
-    <div class="modal-actions">
+    <div class="route-modal-footer">
       <button class="btn-secondary" type="button" (click)="closeRouteModal()">Cancel</button>
-      <button class="btn-primary" type="button" (click)="saveRoute()" [disabled]="isSaving || !routeName.trim()">
+      <button class="btn-primary" type="submit" [disabled]="isSaving || !routeName.trim()">
         {{ submitButtonText }}
       </button>
     </div>
-  </div>
+  </form>
 </div>
 
 <!-- Bus stop modal -->

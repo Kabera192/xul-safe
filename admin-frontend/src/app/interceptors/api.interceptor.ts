@@ -69,7 +69,7 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
         console.error(`[API Error] ${error.status}: ${errorMessage}`, error);
       }
 
-      return throwError(() => new Error(errorMessage));
+      return throwError(() => new Error(errorMessage, { cause: error }));
     })
   );
 };
