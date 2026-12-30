@@ -345,7 +345,7 @@ The `scripts/provision.sh` script is responsible for:
 - Configuring persistent swap.
 - Creating the application service account.
 - Creating application directories and permissions.
-- Installing Java 21.
+- Installing Java 21 and unzip.
 - Installing PostgreSQL 16.
 - Creating and configuring the application database and database role.
 - Installing Nginx and Certbot.
@@ -354,6 +354,9 @@ The `scripts/provision.sh` script is responsible for:
 - Enabling automatic certificate renewal.
 - Installing the backend systemd service.
 - Configuring backend environment variables.
+- Configuring SMTP defaults.
+- Configuring Spring Boot forwarded-header processing.
+- Configuring trusted Nginx reverse proxy headers.
 
 ### Provisioning prerequisites
 
@@ -416,6 +419,13 @@ The validation confirmed that:
 - HTTPS remained accessible after provisioning.
 - Certificate renewal simulation succeeded.
 
+The provisioning script also preserves existing SMTP and forwarded-header
+environment variables, adding default values only when the corresponding
+variables are missing.
+
+SMTP credentials are configured manually and are not generated or
+overwritten during provisioning.
+
 The script includes Nginx configuration backup and restoration logic in case configuration validation or reload fails.
 
 ### Server persistence validation
@@ -449,6 +459,9 @@ A full EC2 stop/start cycle remains to be validated.
 - Database authentication is reapplied during provisioning.
 - Fresh-server automated certificate issuance has not yet been independently validated.
 - Nginx configuration rollback has not yet been tested through an intentional failure.
+- The SMTP app password must be configured manually before email delivery can function.
+- SMTP configuration presence is checked during provisioning, but email delivery is not validated by the provisioning script.
+- Updated SMTP and forwarded-header provisioning repeatability remains to be validated.
 
 Provisioning should not be rerun on an active environment without reviewing the script and its potential impact.
 
@@ -492,19 +505,54 @@ Backend environment variables are stored in:
 
 The file is owned by root and has permission mode `600`.
 
-Currently configured variables:
-
-| Variable | Purpose |
-|---|---|
-| DB_URL | PostgreSQL JDBC connection URL |
-| DB_USER | Database application role |
-| DB_PWD | Database password |
-| JWT_SECRET | JWT signing secret |
-| JWT_ISSUER | JWT token issuer |
-
-Additional configuration will be required for SMTP and initial administrator setup.
+| Variable | Purpose | Test environment value |
+|---|---|---|
+| DB_URL | PostgreSQL JDBC connection URL | jdbc:postgresql://127.0.0.1:5432/xulsafe |
+| DB_USER | Database application role | xulsafe_app |
+| DB_PWD | Database password | Manually configured |
+| JWT_SECRET | JWT signing secret | Generated during provisioning |
+| JWT_ISSUER | JWT token issuer | xul-safe-test |
+| SERVER_FORWARD_HEADERS_STRATEGY | Spring Boot forwarded-header processing | framework |
+| MAIL_HOST | SMTP server hostname | smtp.gmail.com |
+| MAIL_PORT | SMTP server port | 465 |
+| MAIL_SSL | Enable implicit SMTP TLS | true |
+| MAIL_STARTTLS | Enable SMTP STARTTLS | false |
+| MAIL_USERNAME | SMTP authentication account | uniqrwanda@gmail.com |
+| MAIL_PASSWORD | SMTP authentication password | Manually configured Google app password |
+| MAIL_FROM | Optional sender address override | Empty |
 
 The JWT signing secret is generated during provisioning and preserved across subsequent provisioning runs.
+
+SMTP and forwarded-header defaults are added during provisioning only when the corresponding environment variables are missing. Existing values are preserved.
+
+### SMTP credential configuration
+
+The SMTP app password must be generated through the company Google account and configured directly on the application server.
+
+Edit the backend environment file:
+
+```bash
+sudo nano /opt/xul-safe/config/backend.env
+```
+
+Configure the following variable using the generated Google app password:
+
+```text
+MAIL_PASSWORD=<google-app-password>
+```
+
+When `MAIL_FROM` is empty, the application uses the configured SMTP username as the sender address.
+
+Database passwords, JWT signing secrets and SMTP app passwords must never be committed to the repository.
+
+If the backend is already running, restart the service after modifying its environment variables:
+
+```bash
+sudo systemctl restart xul-safe-backend
+sudo systemctl status xul-safe-backend
+```
+
+Validate SMTP functionality by requesting an OTP through the application and confirming successful email delivery.
 
 An empty `.env` file is maintained in the backend working directory for compatibility with the application's dotenv initialization.
 
@@ -524,6 +572,31 @@ Logs:
 sudo tail -f /var/log/nginx/xul-safe-access.log
 sudo tail -f /var/log/nginx/xul-safe-error.log
 ```
+
+#### Reverse proxy and forwarded headers
+
+Nginx terminates HTTPS connections and forwards application requests to the Spring Boot backend listening on `127.0.0.1:8080`.
+
+Spring Boot uses `SERVER_FORWARD_HEADERS_STRATEGY=framework` to recognize the original request protocol and public address. This ensures that HTTPS requests remain correctly identified after being forwarded internally over HTTP.
+
+The repository-managed Nginx configurations define the following forwarded-header policy for both `/api/v1/` and `/uploads/`:
+
+| Header | Configured value |
+|---|---|
+| X-Real-IP | $remote_addr |
+| X-Forwarded-For | $remote_addr |
+| X-Forwarded-Proto | $scheme |
+| X-Forwarded-Host | test.uniqrwanda.com |
+| X-Forwarded-Port | $server_port |
+| Forwarded | Removed |
+| X-Forwarded-Prefix | Removed |
+| X-Forwarded-Ssl | Removed |
+
+Client-supplied values for these forwarded headers are overwritten or removed before requests are passed to the backend.
+
+This configuration assumes that Nginx receives client traffic directly and that Cloudflare operates in DNS-only mode.
+
+The forwarded-header configuration must be reviewed if a load balancer, CDN or additional reverse proxy is introduced.
 
 ### HTTPS and certificate management
 
@@ -759,23 +832,38 @@ The server must be running and publicly accessible for HTTP-based certificate re
 | Angular production build | Passed |
 | Application package preparation | Completed |
 | Backend-only deployment automation | Passed |
-| Combined deployment automation | Implemented |
+| Combined deployment automation | Passed |
 | Negative deployment validation | Passed |
 | Automatic deployment recovery | Implemented, pending runtime validation |
 | Standalone manual rollback automation | Pending |
 | Initial backend deployment | Completed |
-| Combined backend and frontend deployment | Pending |
-| Initial application administrator setup | Pending |
-| SMTP configuration | Pending |
-| End-to-end application validation | Pending |
+| Combined backend and frontend deployment | Completed |
+| Initial application administrator setup | Completed |
+| SMTP configuration | Completed |
+| End-to-end application validation | Partially validated |
+| SMTP email delivery | Passed |
+| Spring Boot forwarded-header configuration | Operational |
+| SMTP provisioning automation | Implemented, pending runtime validation |
+| Nginx forwarded-header sanitization | Deployed, HTTPS regression tests passed |
 
 The infrastructure is operational and publicly accessible through HTTPS.
 
-The initial backend-only release has been successfully deployed and validated against PostgreSQL and the public HTTPS endpoint.
+The combined backend and frontend release has been successfully deployed using artifacts built from the same approved source revision.
 
-Backend and frontend packages have been built from the same approved source revision and transferred to the application server.
+The initial administrator account has been created, and mobile application connectivity to the public HTTPS endpoint has been validated.
 
-Combined deployment automation has passed syntax validation and negative deployment tests. Successful combined release activation and end-to-end application validation remain pending.
+SMTP has been configured using the company Google account, and OTP email delivery has been successfully validated.
+
+Spring Boot forwarded-header processing is operational and resolves the reverse proxy protocol recognition issue encountered during application login.
+
+Nginx forwarded-header sanitization has been deployed and validated through
+public HTTPS accessibility, API connectivity, same-origin request handling
+and spoofed forwarded-header regression tests.
+
+SMTP provisioning automation has passed syntax validation, but its
+repeatability has not been independently tested.
+
+Initial application testing and school pilot activities have taken place. Full end-to-end application validation remains pending.
 
 
 ## 19. Application deployment and recovery

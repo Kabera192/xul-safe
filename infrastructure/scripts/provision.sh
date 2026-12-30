@@ -407,6 +407,41 @@ else
     echo "[INFO] JWT issuer already exists."
 fi
 
+# Configure reverse proxy and SMTP defaults
+echo "[INFO] Configuring reverse proxy and SMTP..."
+
+ensure_env_default() {
+    local key="$1"
+    local value="$2"
+
+    if ! grep -q "^${key}=" "$ENV_FILE"; then
+        printf '\n%s=%s\n' "$key" "$value" >> "$ENV_FILE"
+        echo "[INFO] Configured $key."
+    else
+        echo "[INFO] $key already configured."
+    fi
+}
+
+ensure_env_default SERVER_FORWARD_HEADERS_STRATEGY framework
+
+ensure_env_default MAIL_HOST smtp.gmail.com
+ensure_env_default MAIL_PORT 465
+ensure_env_default MAIL_SSL true
+ensure_env_default MAIL_STARTTLS false
+ensure_env_default MAIL_USERNAME uniqrwanda@gmail.com
+ensure_env_default MAIL_FROM ""
+
+if ! grep -q '^MAIL_PASSWORD=.' "$ENV_FILE"; then
+    echo "[WARNING] SMTP app password is missing."
+    echo "[WARNING] Configure MAIL_PASSWORD before deploying the application."
+else
+    echo "[INFO] SMTP app password already configured."
+fi
+
+echo "[INFO] Reverse proxy and SMTP configuration completed."
+
+
+
 # Protect backend environment file
 chown root:root "$ENV_FILE"
 chmod 600 "$ENV_FILE"
